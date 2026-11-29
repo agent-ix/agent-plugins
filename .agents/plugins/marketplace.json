@@ -119,8 +119,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-relay.git",
-        "sha": "81bb00404963442cfbdf6a7b6078ec6592ff289e",
-        "ref": "ix-relay--v0.5.0"
+        "sha": "4973dd903ab2161244d6225da9d5fa6146ee0abe",
+        "ref": "ix-relay--v0.5.1"
       },
       "policy": {
         "installation": "AVAILABLE",
