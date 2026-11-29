@@ -91,8 +91,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/dev-tools.git",
-        "sha": "bd3d45f6939e32c491a0e85a02efbddaeb160d18",
-        "ref": "v0.3.21"
+        "sha": "5bab48e7b6a003418da7c1c3387618c7d955e32e",
+        "ref": "v0.3.22"
       },
       "policy": {
         "installation": "AVAILABLE",
