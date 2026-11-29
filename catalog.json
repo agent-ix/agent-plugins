@@ -8,8 +8,8 @@
       "visibility": "public",
       "group": "Specifications and Markdown",
       "description": "Spec authoring, review, traceability, and planning.",
-      "version": "0.31.2",
-      "sha": "5a0b682a1d1e4734da6f30e872f11ac432f76e9c",
+      "version": "0.31.3",
+      "sha": "067491eb1ac464a20e94822b226ab5e907fa47b4",
       "skills": [
         "assurance-status-report",
         "design-gate",
@@ -35,7 +35,7 @@
         "spec-to-plan",
         "specify"
       ],
-      "release": "plugin-v0.31.2"
+      "release": "plugin-v0.31.3"
     },
     {
       "name": "quire-cli",
@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.6",
-      "sha": "6ba7eceec4c701ae14ac44eae75e4f3bdd275465",
+      "version": "0.7.7",
+      "sha": "2ff656b5f6247673d0433a4eef156527029e9b43",
       "skills": [
         "code-lead",
         "coder",
@@ -109,16 +109,17 @@
         "feature-feedback",
         "feature-request",
         "fleet-orchestrator",
+        "program-manager",
         "program-reviewer",
-        "reviewer",
         "repo-auditor",
+        "reviewer",
         "spec-steward",
         "status-report",
         "team-minder",
         "team-planner",
         "team-retro"
       ],
-      "release": "v0.7.6"
+      "release": "v0.7.7"
     },
     {
       "name": "dev-tools",
@@ -126,24 +127,24 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Review code, write tests, coordinate shared builds, backport, audit security, and scaffold projects.",
-      "version": "0.3.8",
-      "sha": "f10c366faf106120dccfcc413f1fbdf65cb4c13e",
-      "release": "v0.3.8",
+      "version": "0.3.14",
+      "sha": "54c5055b6c4ca148df9ae8d074ec9b29e7cfb6d4",
+      "release": "v0.3.14",
       "skills": [
-        "code-review",
-        "rust-review",
-        "review-react",
-        "rust-style",
-        "writing-tests-python",
-        "writing-tests-typescript",
-        "writing-tests-react",
-        "writing-tests-pg-data",
         "backport-code",
-        "security-deepsec",
-        "new-project",
+        "code-review",
         "docs-figures",
         "docs-style",
-        "locked-build"
+        "ix-build",
+        "new-project",
+        "review-react",
+        "rust-review",
+        "rust-style",
+        "security-deepsec",
+        "writing-tests-pg-data",
+        "writing-tests-python",
+        "writing-tests-react",
+        "writing-tests-typescript"
       ]
     },
     {
@@ -169,8 +170,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.5.0",
-      "sha": "81bb00404963442cfbdf6a7b6078ec6592ff289e",
+      "version": "0.5.1",
+      "sha": "4973dd903ab2161244d6225da9d5fa6146ee0abe",
       "skills": [
         "doctor",
         "join",
@@ -180,7 +181,7 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "ix-relay--v0.5.0"
+      "release": "ix-relay--v0.5.1"
     },
     {
       "name": "factory-panel",
