@@ -76,8 +76,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-tools",
-        "sha": "791dac3aff09c5c8e685756419d8821bb36e2d86",
-        "ref": "v0.3.15"
+        "sha": "40f1c4eb645be0cdcaa6843361302c8a0ae73050",
+        "ref": "v0.3.16"
       },
       "description": "Review code, write tests, coordinate shared builds, backport, audit security, and scaffold projects.",
       "category": "productivity"
