@@ -43,8 +43,8 @@
       "visibility": "public",
       "group": "Specifications and Markdown",
       "description": "Explore, write, validate, link, and trace Markdown artifacts.",
-      "version": "0.1.2",
-      "sha": "e1f142529f0322cbe43afb2509894ef1257e7a95",
+      "version": "0.1.3",
+      "sha": "59efe6f78c5a94789dfe477ee7f98ac8a0f7b488",
       "skills": [
         "explore-markdown",
         "link-markdown",
