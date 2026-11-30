@@ -23,7 +23,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/quire-cli.git",
-        "sha": "e1f142529f0322cbe43afb2509894ef1257e7a95"
+        "sha": "59efe6f78c5a94789dfe477ee7f98ac8a0f7b488"
       },
       "policy": {
         "installation": "AVAILABLE",
