@@ -131,6 +131,7 @@
       "sha": "62a67ef21bb5fb376ecda24c4c3b0284c0affe89",
       "release": "v0.3.33",
       "skills": [
+        "audit-comments",
         "backport-code",
         "code-review",
         "docs-figures",
