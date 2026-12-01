@@ -127,9 +127,9 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Review code, write tests, coordinate shared builds, backport, audit security, and scaffold projects.",
-      "version": "0.3.31",
-      "sha": "9c87d34c8fbc5c6fbf1ac2d80de527d9c931df00",
-      "release": "v0.3.31",
+      "version": "0.3.32",
+      "sha": "0f31f5c46a7b5ce4227fc577124f165e165a14f6",
+      "release": "v0.3.32",
       "skills": [
         "backport-code",
         "code-review",
