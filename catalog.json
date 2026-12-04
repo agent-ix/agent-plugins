@@ -60,11 +60,11 @@
       "group": "Engineering assurance",
       "description": "Prepare governed assurance decisions and evidence.",
       "version": "0.9.0",
-      "sha": "20f51e4cf775c23d8c8ae0a74cdf899ae201ceab",
+      "sha": "3e1aec7e0077a85fa537384150a19196d67106ff",
       "skills": [
         "assurance-onboarding"
       ],
-      "release": "v0.10.1"
+      "release": "v0.14.1"
     },
     {
       "name": "ix-flow",
