@@ -33,8 +33,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/engineering-assurance",
-        "sha": "20f51e4cf775c23d8c8ae0a74cdf899ae201ceab",
-        "ref": "v0.10.1"
+        "sha": "3e1aec7e0077a85fa537384150a19196d67106ff",
+        "ref": "v0.14.1"
       },
       "description": "Prepare governed assurance decisions and evidence.",
       "category": "productivity"
