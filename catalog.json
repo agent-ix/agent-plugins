@@ -8,8 +8,8 @@
       "visibility": "public",
       "group": "Specifications and Markdown",
       "description": "Spec authoring, review, traceability, and planning.",
-      "version": "0.31.3",
-      "sha": "067491eb1ac464a20e94822b226ab5e907fa47b4",
+      "version": "0.40.1",
+      "sha": "a016d3b7ebbd7b2ca4db879bb44b5e2eb23445cd",
       "skills": [
         "assurance-status-report",
         "design-gate",
@@ -35,7 +35,7 @@
         "spec-to-plan",
         "specify"
       ],
-      "release": "plugin-v0.31.3"
+      "release": "plugin-v0.40.1"
     },
     {
       "name": "quire-cli",
@@ -59,12 +59,12 @@
       "visibility": "public",
       "group": "Engineering assurance",
       "description": "Prepare governed assurance decisions and evidence.",
-      "version": "0.9.0",
-      "sha": "3e1aec7e0077a85fa537384150a19196d67106ff",
+      "version": "0.14.1",
+      "sha": "a6f359a4d3fe3490d55c9595cc08e45aca1f100b",
       "skills": [
         "assurance-onboarding"
       ],
-      "release": "v0.14.1"
+      "release": "plugin-v0.14.1"
     },
     {
       "name": "ix-flow",
@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.13",
-      "sha": "f732d731e390a42b58849485604a2592502981e4",
+      "version": "0.7.14",
+      "sha": "593c19af4af0d2ead6af3230fe68809c7e407e0d",
       "skills": [
         "code-lead",
         "coder",
@@ -109,6 +109,7 @@
         "feature-feedback",
         "feature-request",
         "fleet-orchestrator",
+        "handoff",
         "program-manager",
         "program-reviewer",
         "repo-auditor",
@@ -117,9 +118,10 @@
         "status-report",
         "team-minder",
         "team-planner",
-        "team-retro"
+        "team-retro",
+        "ticket-triage"
       ],
-      "release": "v0.7.13"
+      "release": "v0.7.14"
     },
     {
       "name": "dev-tools",
@@ -127,9 +129,9 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Review code, write tests, coordinate shared builds, backport, audit security, and scaffold projects.",
-      "version": "0.3.33",
-      "sha": "62a67ef21bb5fb376ecda24c4c3b0284c0affe89",
-      "release": "v0.3.33",
+      "version": "0.4.0",
+      "sha": "902af1619b0836304937d9d097ccec54750dd6a7",
+      "release": "v0.4.0",
       "skills": [
         "audit-comments",
         "backport-code",
@@ -154,9 +156,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and focus reports.",
-      "version": "0.5.0",
-      "release": "ix-board--v0.5.0",
-      "sha": "4c462935bfbeceb40614476431fec1ac3eab5d4b",
+      "version": "0.5.1",
+      "release": "plugin-v0.5.1",
+      "sha": "6ba76386bbe8714bedadbdaf0eb335be546039df",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
