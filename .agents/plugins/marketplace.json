@@ -9,8 +9,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/quoin.git",
-        "sha": "067491eb1ac464a20e94822b226ab5e907fa47b4",
-        "ref": "plugin-v0.31.3"
+        "sha": "a016d3b7ebbd7b2ca4db879bb44b5e2eb23445cd",
+        "ref": "plugin-v0.40.1"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -36,8 +36,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/engineering-assurance.git",
-        "sha": "3e1aec7e0077a85fa537384150a19196d67106ff",
-        "ref": "v0.14.1"
+        "sha": "a6f359a4d3fe3490d55c9595cc08e45aca1f100b",
+        "ref": "plugin-v0.14.1"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -77,8 +77,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/dev-team.git",
-        "sha": "f732d731e390a42b58849485604a2592502981e4",
-        "ref": "v0.7.13"
+        "sha": "593c19af4af0d2ead6af3230fe68809c7e407e0d",
+        "ref": "v0.7.14"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -91,8 +91,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/dev-tools.git",
-        "sha": "62a67ef21bb5fb376ecda24c4c3b0284c0affe89",
-        "ref": "v0.3.33"
+        "sha": "902af1619b0836304937d9d097ccec54750dd6a7",
+        "ref": "v0.4.0"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -105,8 +105,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-board.git",
-        "sha": "4c462935bfbeceb40614476431fec1ac3eab5d4b",
-        "ref": "ix-board--v0.5.0"
+        "sha": "6ba76386bbe8714bedadbdaf0eb335be546039df",
+        "ref": "plugin-v0.5.1"
       },
       "policy": {
         "installation": "AVAILABLE",
