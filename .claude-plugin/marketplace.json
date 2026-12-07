@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "f06967319e6e51709c8901c0a1d68c6da74b73fc",
-        "ref": "v0.7.15"
+        "sha": "98744d38c7af4c481975946ddec8e1ba7f95b303",
+        "ref": "v0.7.16"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
@@ -87,8 +87,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/ix-board",
-        "sha": "6ba76386bbe8714bedadbdaf0eb335be546039df",
-        "ref": "plugin-v0.5.1"
+        "sha": "5eb1a40c470ed65caac28bc7927a4bab02bd411c",
+        "ref": "plugin-v0.5.3"
       },
       "description": "Read Linear ready work, blockers, project status, and focus reports.",
       "category": "productivity"
