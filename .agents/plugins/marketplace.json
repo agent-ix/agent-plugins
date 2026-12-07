@@ -77,7 +77,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/dev-team.git",
-        "sha": "98744d38c7af4c481975946ddec8e1ba7f95b303",
+        "sha": "58d3440aeca46fca5b162d6c8c9e3bb5fa50025c",
         "ref": "v0.7.16"
       },
       "policy": {

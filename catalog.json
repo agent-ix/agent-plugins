@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.16",
-      "sha": "98744d38c7af4c481975946ddec8e1ba7f95b303",
+      "version": "0.7.17",
+      "sha": "58d3440aeca46fca5b162d6c8c9e3bb5fa50025c",
       "skills": [
         "code-lead",
         "coder",
