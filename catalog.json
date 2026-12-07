@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.17",
-      "sha": "58d3440aeca46fca5b162d6c8c9e3bb5fa50025c",
+      "version": "0.7.18",
+      "sha": "a0c120439a18f5d90238537928bf51cbf9152a78",
       "skills": [
         "code-lead",
         "coder",
@@ -122,7 +122,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.7.17"
+      "release": "v0.7.18"
     },
     {
       "name": "dev-tools",
@@ -157,9 +157,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and focus reports.",
-      "version": "0.5.5",
-      "release": "plugin-v0.5.5",
-      "sha": "270f46920234d250d48755d1e18d6f0a614a23d4",
+      "version": "0.6.0",
+      "release": "plugin-v0.6.0",
+      "sha": "e6ca3b8684c54959f420d23511ee2913bce2ae82",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
@@ -175,8 +175,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.5.1",
-      "sha": "4973dd903ab2161244d6225da9d5fa6146ee0abe",
+      "version": "0.8.0",
+      "sha": "81e580508ee796aa672e5ce24c2f0fda76d5c939",
       "skills": [
         "doctor",
         "join",
@@ -186,7 +186,7 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "ix-relay--v0.5.1"
+      "release": "v0.8.0"
     },
     {
       "name": "factory-panel",
