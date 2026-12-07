@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.15",
-      "sha": "f06967319e6e51709c8901c0a1d68c6da74b73fc",
+      "version": "0.7.16",
+      "sha": "98744d38c7af4c481975946ddec8e1ba7f95b303",
       "skills": [
         "code-lead",
         "coder",
@@ -112,6 +112,7 @@
         "handoff",
         "program-manager",
         "program-reviewer",
+        "program-setup",
         "repo-auditor",
         "reviewer",
         "spec-steward",
@@ -121,7 +122,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.7.15"
+      "release": "v0.7.16"
     },
     {
       "name": "dev-tools",
@@ -156,15 +157,16 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and focus reports.",
-      "version": "0.5.1",
-      "release": "plugin-v0.5.1",
-      "sha": "6ba76386bbe8714bedadbdaf0eb335be546039df",
+      "version": "0.5.3",
+      "release": "plugin-v0.5.3",
+      "sha": "5eb1a40c470ed65caac28bc7927a4bab02bd411c",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
         "focus-status",
         "focus-hygiene",
-        "plan-chunk"
+        "plan-chunk",
+        "coordinator-guard"
       ]
     },
     {
