@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.7.18",
-      "sha": "a0c120439a18f5d90238537928bf51cbf9152a78",
+      "version": "0.8.0",
+      "sha": "f8fddd261eab090573eaac5cbd06ded09759f212",
       "skills": [
         "code-lead",
         "coder",
@@ -122,7 +122,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.7.18"
+      "release": "v0.8.0"
     },
     {
       "name": "dev-tools",
@@ -156,15 +156,15 @@
       "repo": "agent-ix/ix-board",
       "visibility": "public",
       "group": "Project planning",
-      "description": "Read Linear ready work, blockers, project status, and focus reports.",
-      "version": "0.6.0",
-      "release": "plugin-v0.6.0",
-      "sha": "e6ca3b8684c54959f420d23511ee2913bce2ae82",
+      "description": "Read Linear ready work, blockers, project status, and scope reports.",
+      "version": "0.7.0",
+      "release": "plugin-v0.7.0",
+      "sha": "c10ed9d1267ec5417c2f2877a2b06bfcc2bb6682",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
-        "focus-status",
-        "focus-hygiene",
+        "scope-status",
+        "scope-hygiene",
         "plan-chunk",
         "coordinator-guard"
       ]
@@ -175,8 +175,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.8.0",
-      "sha": "81e580508ee796aa672e5ce24c2f0fda76d5c939",
+      "version": "0.10.0",
+      "sha": "a161259f95458b812afe4d267afeb04f731ade4d",
       "skills": [
         "doctor",
         "join",
@@ -186,19 +186,21 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "v0.8.0"
+      "release": "v0.10.0"
     },
     {
       "name": "factory-panel",
       "repo": "agent-ix/factory-panel",
       "visibility": "public",
       "group": "Workflow authoring and execution",
-      "description": "Panes beside the chat for running an Agent IX factory: machines, focuses, escalations, relay and team health.",
-      "version": "0.10.3",
-      "sha": "94b751656edd084380eccc0e83e72dc996e22d30",
-      "skills": [],
+      "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
+      "version": "0.11.0",
+      "sha": "ec506a699807930b30cc6445a8f939829c7bc4dc",
+      "skills": [
+        "factory-panel"
+      ],
       "codex": false,
-      "release": "v0.10.3"
+      "release": "v0.11.0"
     }
   ]
 }
