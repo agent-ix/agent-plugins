@@ -157,9 +157,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
-      "version": "0.7.1",
-      "release": "plugin-v0.7.1",
-      "sha": "52ce68f004d996198bee18f118110b6b0891c593",
+      "version": "0.7.2",
+      "release": "plugin-v0.7.2",
+      "sha": "956a8a4e4cb359234c51d6a849dad0ad38aa3cb5",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
