@@ -26,7 +26,7 @@ Linear project planning.
 | Engineering workflow             | [Dev Tools](https://github.com/agent-ix/dev-tools)                         | 0.4.0         | Review, test, coordinate shared builds, backport, audit, and scaffold. |
 | Workflow authoring and execution | [ix-relay](https://github.com/agent-ix/ix-relay) | 0.10.0 | Connect team-lead sessions to the ix-relay message bus. |
 | Workflow authoring and execution | [Factory Panel](https://github.com/agent-ix/factory-panel) | 0.11.0| Panes beside the chat for machines, scope, escalations, relay, and team health (Claude Code only). |
-| Project planning                 | [ix-board](https://github.com/agent-ix/ix-board)                           | 0.7.2 | Read ready work, blockers, scope, and project status.         |
+| Project planning                 | [ix-board](https://github.com/agent-ix/ix-board)                           | 0.7.3 | Read ready work, blockers, scope, and project status.         |
 
 The shared marketplace is named **`agent-ix`**. The private holding plugin uses
 `agent-ix-private`; private plugins are not listed in this public catalog.
