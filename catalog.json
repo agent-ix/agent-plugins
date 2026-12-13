@@ -157,9 +157,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
-      "version": "0.10.0",
-      "release": "plugin-v0.10.0",
-      "sha": "25c8d4f7c90e090699a482ad225ea5c7236d6650",
+      "version": "0.10.1",
+      "release": "plugin-v0.10.1",
+      "sha": "cd0237f4fa6af761d40be4202e9dd9ffaa124aca",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
@@ -175,8 +175,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.13.0",
-      "sha": "a1dad0c80f377fbeb6736f086e9a08499c584a0c",
+      "version": "0.13.1",
+      "sha": "6e26e3c33108e8ddb10320693963fa4f2a02629d",
       "skills": [
         "doctor",
         "join",
@@ -186,7 +186,7 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "v0.13.0"
+      "release": "v0.13.1"
     },
     {
       "name": "factory-panel",

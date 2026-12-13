@@ -105,8 +105,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-board.git",
-        "sha": "25c8d4f7c90e090699a482ad225ea5c7236d6650",
-        "ref": "plugin-v0.10.0"
+        "sha": "cd0237f4fa6af761d40be4202e9dd9ffaa124aca",
+        "ref": "plugin-v0.10.1"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -119,8 +119,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-relay.git",
-        "sha": "a1dad0c80f377fbeb6736f086e9a08499c584a0c",
-        "ref": "v0.13.0"
+        "sha": "6e26e3c33108e8ddb10320693963fa4f2a02629d",
+        "ref": "v0.13.1"
       },
       "policy": {
         "installation": "AVAILABLE",
