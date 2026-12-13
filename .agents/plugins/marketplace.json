@@ -77,8 +77,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/dev-team.git",
-        "sha": "f8fddd261eab090573eaac5cbd06ded09759f212",
-        "ref": "v0.8.0"
+        "sha": "6fb40f15d3ce676943df2e54b0bfa6b22f860bf8",
+        "ref": "v0.9.0"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -105,8 +105,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-board.git",
-        "sha": "3c4ad7c309d8cd199d5c8a3e4f8fab3910ae092a",
-        "ref": "plugin-v0.7.3"
+        "sha": "c4e9e344aa0bbec37a70bce6db90f1581e41fcc3",
+        "ref": "plugin-v0.8.0"
       },
       "policy": {
         "installation": "AVAILABLE",
@@ -119,8 +119,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-relay.git",
-        "sha": "a161259f95458b812afe4d267afeb04f731ade4d",
-        "ref": "v0.10.0"
+        "sha": "9d190b7dc228ec70ded8a355b2c0fcd12e94564e",
+        "ref": "v0.11.0"
       },
       "policy": {
         "installation": "AVAILABLE",

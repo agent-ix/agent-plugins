@@ -22,11 +22,11 @@ Linear project planning.
 | Engineering assurance            | [Engineering Assurance](https://github.com/agent-ix/engineering-assurance) | 0.14.1 | Prepare governed assurance decisions and evidence.           |
 | Workflow authoring and execution | [IX Flow](https://github.com/agent-ix/ix-flow)                             | 0.3.5 | Run and author resumable agent workflows.                     |
 | Agent evaluation                 | [CLI Agent Evals](https://github.com/agent-ix/cli-agent-evals)             | 0.1.3          | Run and author coding-agent evaluation suites.                |
-| Engineering workflow             | [Dev Team](https://github.com/agent-ix/dev-team)                           | 0.8.0  | Plan, coordinate, and report team delivery.                   |
+| Engineering workflow             | [Dev Team](https://github.com/agent-ix/dev-team)                           | 0.9.0  | Plan, coordinate, and report team delivery.                   |
 | Engineering workflow             | [Dev Tools](https://github.com/agent-ix/dev-tools)                         | 0.4.0         | Review, test, coordinate shared builds, backport, audit, and scaffold. |
-| Workflow authoring and execution | [ix-relay](https://github.com/agent-ix/ix-relay) | 0.10.0 | Connect team-lead sessions to the ix-relay message bus. |
+| Workflow authoring and execution | [ix-relay](https://github.com/agent-ix/ix-relay) | 0.11.0 | Connect team-lead sessions to the ix-relay message bus. |
 | Workflow authoring and execution | [Factory Panel](https://github.com/agent-ix/factory-panel) | 0.11.0| Panes beside the chat for machines, scope, escalations, relay, and team health (Claude Code only). |
-| Project planning                 | [ix-board](https://github.com/agent-ix/ix-board)                           | 0.7.3 | Read ready work, blockers, scope, and project status.         |
+| Project planning                 | [ix-board](https://github.com/agent-ix/ix-board)                           | 0.8.0 | Read ready work, blockers, scope, and project status.         |
 
 The shared marketplace is named **`agent-ix`**. The private holding plugin uses
 `agent-ix-private`; private plugins are not listed in this public catalog.
@@ -100,7 +100,7 @@ OpenCode reads each repository's `skills/index.json` and the files it lists.
 | IX Flow               | The `ix-flow` CLI. See [IX Flow installation](https://github.com/agent-ix/ix-flow/blob/main/setup.md).                                                                                  |
 | CLI Agent Evals       | The `cli-evals` executable, tmux, and the authenticated agent CLIs being evaluated. See [eval installation](https://github.com/agent-ix/cli-agent-evals/blob/main/setup.md).            |
 | Dev Team              | Linear and the companion `ix-board@agent-ix` plugin and CLI for planning/status; Quoin and Dev Tools for optional review methods. See [Dev Team](https://github.com/agent-ix/dev-team/blob/main/setup.md). |
-| ix-board              | The `ix-board` CLI and Linear access. See [ix-board installation](https://github.com/agent-ix/ix-board/blob/main/setup.md). |
+| ix-board              | The `ix-board` CLI (0.19.0 for scoped coordination) and Linear access. See [ix-board installation](https://github.com/agent-ix/ix-board/blob/main/docs/setup.md). |
 | Factory Panel         | Prometheus, herdr, the `agent-msg`/ix-relay bus, and the `ix-board` CLI, configured through the plugin options. See [Factory Panel](https://github.com/agent-ix/factory-panel#readme). |
 | Dev Tools             | Tool prerequisites vary by skill: Quoin for formal review artifacts, DeepSec for its audit, Cookiecutter and the public Rust template for scaffolding. See [Dev Tools](https://github.com/agent-ix/dev-tools/blob/main/setup.md). |
 
