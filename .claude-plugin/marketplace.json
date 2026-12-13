@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "b9c548ce120ca5332ea876f7e5d3aa4b3a00e88b",
-        "ref": "v0.10.0"
+        "sha": "15dfb63b188b17721f05924c58aa2b3cdcea42d7",
+        "ref": "v0.11.0"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
@@ -98,8 +98,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/ix-relay",
-        "sha": "eed406a1b20dc394576806322f214872f78c22e1",
-        "ref": "v0.12.0"
+        "sha": "a1dad0c80f377fbeb6736f086e9a08499c584a0c",
+        "ref": "v0.13.0"
       },
       "description": "Connect team-lead sessions to the ix-relay message bus.",
       "category": "productivity"
@@ -109,8 +109,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/factory-panel",
-        "sha": "644969d13f21290009be2662fb31e9db0e174b9f",
-        "ref": "v0.12.0"
+        "sha": "5a83e1950ac724172507b2a5b32331d48d137bc2",
+        "ref": "v0.13.0"
       },
       "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
       "category": "productivity"
