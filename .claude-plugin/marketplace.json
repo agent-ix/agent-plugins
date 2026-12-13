@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "6fb40f15d3ce676943df2e54b0bfa6b22f860bf8",
-        "ref": "v0.9.0"
+        "sha": "b9c548ce120ca5332ea876f7e5d3aa4b3a00e88b",
+        "ref": "v0.10.0"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
@@ -87,8 +87,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/ix-board",
-        "sha": "c4e9e344aa0bbec37a70bce6db90f1581e41fcc3",
-        "ref": "plugin-v0.8.0"
+        "sha": "1d9dd15388b15d9b94a68410a0d07b9d346e282a",
+        "ref": "plugin-v0.9.0"
       },
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
       "category": "productivity"
@@ -98,8 +98,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/ix-relay",
-        "sha": "9d190b7dc228ec70ded8a355b2c0fcd12e94564e",
-        "ref": "v0.11.0"
+        "sha": "eed406a1b20dc394576806322f214872f78c22e1",
+        "ref": "v0.12.0"
       },
       "description": "Connect team-lead sessions to the ix-relay message bus.",
       "category": "productivity"
@@ -109,8 +109,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/factory-panel",
-        "sha": "ec506a699807930b30cc6445a8f939829c7bc4dc",
-        "ref": "v0.11.0"
+        "sha": "644969d13f21290009be2662fb31e9db0e174b9f",
+        "ref": "v0.12.0"
       },
       "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
       "category": "productivity"
