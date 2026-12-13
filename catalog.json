@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.10.0",
-      "sha": "b9c548ce120ca5332ea876f7e5d3aa4b3a00e88b",
+      "version": "0.11.0",
+      "sha": "15dfb63b188b17721f05924c58aa2b3cdcea42d7",
       "skills": [
         "code-lead",
         "coder",
@@ -122,7 +122,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.10.0"
+      "release": "v0.11.0"
     },
     {
       "name": "dev-tools",
@@ -157,9 +157,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
-      "version": "0.9.0",
-      "release": "plugin-v0.9.0",
-      "sha": "1d9dd15388b15d9b94a68410a0d07b9d346e282a",
+      "version": "0.10.0",
+      "release": "plugin-v0.10.0",
+      "sha": "25c8d4f7c90e090699a482ad225ea5c7236d6650",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
@@ -175,8 +175,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.12.0",
-      "sha": "eed406a1b20dc394576806322f214872f78c22e1",
+      "version": "0.13.0",
+      "sha": "a1dad0c80f377fbeb6736f086e9a08499c584a0c",
       "skills": [
         "doctor",
         "join",
@@ -186,7 +186,7 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "v0.12.0"
+      "release": "v0.13.0"
     },
     {
       "name": "factory-panel",
@@ -194,13 +194,13 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
-      "version": "0.12.0",
-      "sha": "644969d13f21290009be2662fb31e9db0e174b9f",
+      "version": "0.13.0",
+      "sha": "5a83e1950ac724172507b2a5b32331d48d137bc2",
       "skills": [
         "factory-panel"
       ],
       "codex": false,
-      "release": "v0.12.0"
+      "release": "v0.13.0"
     }
   ]
 }
