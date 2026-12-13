@@ -105,8 +105,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/agent-ix/ix-board.git",
-        "sha": "1d9dd15388b15d9b94a68410a0d07b9d346e282a",
-        "ref": "plugin-v0.9.0"
+        "sha": "25c8d4f7c90e090699a482ad225ea5c7236d6650",
+        "ref": "plugin-v0.10.0"
       },
       "policy": {
         "installation": "AVAILABLE",
