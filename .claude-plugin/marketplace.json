@@ -12,8 +12,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/quoin",
-        "sha": "a016d3b7ebbd7b2ca4db879bb44b5e2eb23445cd",
-        "ref": "plugin-v0.40.1"
+        "sha": "08b5ab848b4e8c526db022edff86ef318795b30d",
+        "ref": "plugin-v0.40.2"
       },
       "description": "Spec authoring, review, traceability, and planning.",
       "category": "productivity"
@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "0b7c3447553dd6a0e982c9b6498989da25ea2224",
-        "ref": "v0.11.1"
+        "sha": "ec48852f8ab2660238699233f9e384d1ad7cdbd7",
+        "ref": "v0.12.0"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
@@ -76,8 +76,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-tools",
-        "sha": "902af1619b0836304937d9d097ccec54750dd6a7",
-        "ref": "v0.4.0"
+        "sha": "be15e4ae0e3439280ff6d7c6135612efe9879cec",
+        "ref": "v0.4.1"
       },
       "description": "Review code, write tests, coordinate shared builds, backport, audit security, and scaffold projects.",
       "category": "productivity"
