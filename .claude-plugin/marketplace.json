@@ -109,8 +109,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/factory-panel",
-        "sha": "fe28272cc73fcb43fec8f3e1ed17eee4f660b6e6",
-        "ref": "v0.14.1"
+        "sha": "505ad595912965de7516e0517a4f84f2382d8dbc",
+        "ref": "v0.14.2"
       },
       "description": "Track machines, leads by host, ticket ownership, scope, escalations, relay and team health beside the chat.",
       "category": "productivity"
