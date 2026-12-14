@@ -99,8 +99,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.11.0",
-      "sha": "15dfb63b188b17721f05924c58aa2b3cdcea42d7",
+      "version": "0.11.1",
+      "sha": "0b7c3447553dd6a0e982c9b6498989da25ea2224",
       "skills": [
         "code-lead",
         "coder",
@@ -122,7 +122,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.11.0"
+      "release": "v0.11.1"
     },
     {
       "name": "dev-tools",
@@ -157,9 +157,9 @@
       "visibility": "public",
       "group": "Project planning",
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
-      "version": "0.10.1",
-      "release": "plugin-v0.10.1",
-      "sha": "cd0237f4fa6af761d40be4202e9dd9ffaa124aca",
+      "version": "0.11.0",
+      "release": "plugin-v0.11.0",
+      "sha": "02182a7c9c9ce6ad39739ae190efbe314bb7a3e6",
       "skills": [
         "ix-board-planning",
         "ix-board-alpha-feedback",
@@ -193,14 +193,14 @@
       "repo": "agent-ix/factory-panel",
       "visibility": "public",
       "group": "Workflow authoring and execution",
-      "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
-      "version": "0.13.0",
-      "sha": "5a83e1950ac724172507b2a5b32331d48d137bc2",
+      "description": "Track machines, leads by host, ticket ownership, scope, escalations, relay and team health beside the chat.",
+      "version": "0.14.0",
+      "sha": "f438dc0848a973a7916e54c5f7b2f1434111d448",
       "skills": [
         "factory-panel"
       ],
       "codex": false,
-      "release": "v0.13.0"
+      "release": "v0.14.0"
     }
   ]
 }

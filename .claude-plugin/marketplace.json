@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "15dfb63b188b17721f05924c58aa2b3cdcea42d7",
-        "ref": "v0.11.0"
+        "sha": "0b7c3447553dd6a0e982c9b6498989da25ea2224",
+        "ref": "v0.11.1"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
@@ -87,8 +87,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/ix-board",
-        "sha": "cd0237f4fa6af761d40be4202e9dd9ffaa124aca",
-        "ref": "plugin-v0.10.1"
+        "sha": "02182a7c9c9ce6ad39739ae190efbe314bb7a3e6",
+        "ref": "plugin-v0.11.0"
       },
       "description": "Read Linear ready work, blockers, project status, and scope reports.",
       "category": "productivity"
@@ -109,10 +109,10 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/factory-panel",
-        "sha": "5a83e1950ac724172507b2a5b32331d48d137bc2",
-        "ref": "v0.13.0"
+        "sha": "f438dc0848a973a7916e54c5f7b2f1434111d448",
+        "ref": "v0.14.0"
       },
-      "description": "Panes beside the chat for running an Agent IX factory: machines, scope, escalations, relay and team health.",
+      "description": "Track machines, leads by host, ticket ownership, scope, escalations, relay and team health beside the chat.",
       "category": "productivity"
     }
   ]
