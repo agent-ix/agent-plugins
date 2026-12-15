@@ -65,8 +65,8 @@
       "source": {
         "source": "github",
         "repo": "agent-ix/dev-team",
-        "sha": "4aa7826fca734bf652522ba0b9fe4550a325eecf",
-        "ref": "v0.13.0"
+        "sha": "5f96d30ab3055914be4db96210e4aaa1b559394a",
+        "ref": "v0.14.0"
       },
       "description": "Plan, coordinate, and report team delivery.",
       "category": "productivity"
