@@ -174,8 +174,8 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Connect team-lead sessions to the ix-relay message bus.",
-      "version": "0.13.1",
-      "sha": "6e26e3c33108e8ddb10320693963fa4f2a02629d",
+      "version": "0.13.2",
+      "sha": "99afaf26307579944f22fde90d9e37d91ea7095b",
       "skills": [
         "doctor",
         "join",
@@ -185,7 +185,7 @@
       "codex_skills": [
         "doctor"
       ],
-      "release": "v0.13.1"
+      "release": "v0.13.2"
     },
     {
       "name": "factory-panel",
