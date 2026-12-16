@@ -25,7 +25,7 @@ Linear project planning.
 | Engineering workflow             | [Dev Team](https://github.com/agent-ix/dev-team)                           | 0.14.0  | Plan, coordinate, and report team delivery.                   |
 | Engineering workflow             | [Dev Tools](https://github.com/agent-ix/dev-tools)                         | 0.4.1         | Review, test, coordinate shared builds, backport, audit, and scaffold. |
 | Workflow authoring and execution | [ix-relay](https://github.com/agent-ix/ix-relay) | 0.13.2 | Connect team-lead sessions to the ix-relay message bus. |
-| Workflow authoring and execution | [Factory Panel](https://github.com/agent-ix/factory-panel) | 0.14.2 | Track leads by host, ticket ownership, scope, machines, escalations, relay and team health (Claude Code only). |
+| Workflow authoring and execution | [Factory Panel](https://github.com/agent-ix/factory-panel) | 0.15.0 | Track leads by host, ticket ownership, scope, machines, escalations, relay and team health (Claude Code only). |
 | Project planning                 | [ix-board](https://github.com/agent-ix/ix-board)                           | 0.11.0 | Read ready work, blockers, scope, and project status.         |
 
 The shared marketplace is named **`agent-ix`**. The private holding plugin uses
@@ -102,7 +102,7 @@ OpenCode reads each repository's `skills/index.json` and the files it lists.
 | Dev Team              | Linear and the companion `ix-board@agent-ix` plugin and CLI for planning/status; Quoin and Dev Tools for optional review methods. See [Dev Team](https://github.com/agent-ix/dev-team/blob/main/setup.md). |
 | ix-board              | Linear access and the `ix-board` CLI. Upgrade all program readers to 0.21.1 before saving [queue or project approvals](https://github.com/agent-ix/ix-board/blob/main/docs/program-approvals.md). See [ix-board installation](https://github.com/agent-ix/ix-board/blob/main/docs/setup.md). |
 | ix-relay              | For event-driven recovery, upgrade inbox readers to `agent-msg` 0.13.1 before upgrading `relay-watcher` to 0.13.1. Verify the watcher heartbeat before enabling reminders. See [recovery rollout](https://github.com/agent-ix/ix-relay/blob/main/docs/configuration.md#roll-out-lead-recovery). |
-| Factory Panel         | Prometheus, herdr, the `agent-msg`/ix-relay bus, and the `ix-board` CLI, configured through the plugin options. Leads and Scope owners require ix-board 0.22.0 or later. See [Factory Panel](https://github.com/agent-ix/factory-panel#readme). |
+| Factory Panel         | Prometheus, herdr, the `agent-msg`/ix-relay bus, and the `ix-board` CLI, configured through the plugin options. Leads and Scope owners require ix-board 0.24.0 or later. See [Factory Panel](https://github.com/agent-ix/factory-panel#readme). |
 | Dev Tools             | Tool prerequisites vary by skill: Quoin for formal review artifacts, DeepSec for its audit, Cookiecutter and the public Rust template for scaffolding. See [Dev Tools](https://github.com/agent-ix/dev-tools/blob/main/setup.md). |
 
 If a required companion agent plugin is missing, register this marketplace and
