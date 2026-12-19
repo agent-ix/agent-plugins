@@ -193,13 +193,13 @@
       "visibility": "public",
       "group": "Workflow authoring and execution",
       "description": "Track machines, leads by host, ticket ownership, scope, escalations, relay and team health beside the chat.",
-      "version": "0.16.0",
-      "sha": "525cfe46b973d030da427dd82fcef3e7eef0574b",
+      "version": "0.17.0",
+      "sha": "45a315c9851f3f1ae8314f9ad3bd405f67c3c312",
       "skills": [
         "factory-panel"
       ],
       "codex": false,
-      "release": "v0.16.0"
+      "release": "v0.17.0"
     }
   ]
 }
