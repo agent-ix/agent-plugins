@@ -40,3 +40,37 @@ Put this badge beside the Discord badge in a plugin README:
 Link related public plugins and explain the CLI/module prerequisites separately
 from agent plugin installation. Use explicit `plugin@agent-ix` install
 identities in Claude and Codex examples.
+
+## ix modules
+
+An `ix` object in `catalog.json` names the module for a `plugins` entry, or for a
+`modules` entry that is not an agent plugin. The index lists it only once
+`ix.published` records a `version` and a `release` (artifacts with their
+platforms and digests, dependencies and contributions) for archives that exist.
+Never invent a digest and never edit `ix-index.json` by hand. Generate it:
+
+```bash
+ix marketplace index catalog.json --output-dir . --from-source-list
+```
+
+Released `ix` versions refuse an index with a field they do not know, so use only
+these fields:
+
+| Field in `catalog.json` | Content |
+|---|---|
+| `publishers` | Publishers other than `agent-ix`: `name` and `repository` (HTTPS address) of each. |
+| `withdrawals` | Withdrawn releases: `module` (`publisher/name`), `version`, `digests`, `status` (`advisory`, `blocked` or `lifted`), `reason`, an optional `replacement` version and `revision`, a positive integer. |
+| `ix.publisher` | Publisher of an entry that is not from `agent-ix`. `publishers` must list it. |
+| `ix.published.review` | `reviewer` and `date` (`YYYY-MM-DD`) of the review of this release. |
+
+Raise `revision` with every change to a withdrawal, also when only its reason or
+replacement changes. An index that repeats a revision with different content is
+invalid. Keep every withdrawal in the list: to remove one does not lift it. Only
+status `lifted` with a higher `revision` lifts a withdrawal. The generator reads
+one list, so it cannot find these mistakes.
+
+The index format also has `assignments`. This catalog cannot use it, and the
+generator refuses it.
+
+A change that adds or changes a published entry runs `ix module validate` and
+`ix module test` on the exact artifact it names.

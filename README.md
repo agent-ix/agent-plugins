@@ -13,6 +13,19 @@ Markdown operations. The remaining plugins add assurance workflows, workflow
 authoring, engineering team workflows, developer tools, agent evaluation, and
 Linear project planning.
 
+## Plugins and modules
+
+This repository holds two things from one source list, [catalog.json](catalog.json):
+
+- **Agent plugins** add skills to Claude Code and Codex. See [Install](#install).
+- **ix modules** add commands to `ix`. `ix` reads them from `ix-index.json` at
+  the root of this repository, its built-in `official` source (publisher
+  `agent-ix`).
+
+No module archives are published yet, so there is no `ix-index.json`. `ix` skips
+the official source with a note and uses your other sources. Set
+`IX_OFFICIAL_CATALOG=off` to leave the source out.
+
 ## Plugins
 
 | Group                            | Plugin                                                                     | Plugin version | Purpose                                                       |

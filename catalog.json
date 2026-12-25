@@ -4,6 +4,7 @@
   "plugins": [
     {
       "name": "quoin",
+      "ix": { "module": "quoin" },
       "repo": "agent-ix/quoin",
       "visibility": "public",
       "group": "Specifications and Markdown",
@@ -39,6 +40,7 @@
     },
     {
       "name": "quire-cli",
+      "ix": { "module": "quire" },
       "repo": "agent-ix/quire-cli",
       "visibility": "public",
       "group": "Specifications and Markdown",
@@ -68,6 +70,7 @@
     },
     {
       "name": "ix-flow",
+      "ix": { "module": "flow" },
       "repo": "agent-ix/ix-flow",
       "visibility": "public",
       "group": "Workflow authoring and execution",
@@ -201,5 +204,15 @@
       "codex": false,
       "release": "v0.18.0"
     }
-  ]
+  ],
+  "modules": [
+    {
+      "name": "starter",
+      "group": "Starter",
+      "description": "IX Flow, Quire and Quoin at versions tested together.",
+      "ix": { "module": "starter" }
+    }
+  ],
+  "publishers": [],
+  "withdrawals": []
 }
