@@ -40,3 +40,18 @@ Put this badge beside the Discord badge in a plugin README:
 Link related public plugins and explain the CLI/module prerequisites separately
 from agent plugin installation. Use explicit `plugin@agent-ix` install
 identities in Claude and Codex examples.
+
+## ix modules
+
+An `ix` object in `catalog.json` names the module for a `plugins` entry, or for a
+`modules` entry that is not an agent plugin. The index lists it only once
+`ix.published` records a `version` and a `release` (artifacts with their
+platforms and digests, dependencies and contributions) for archives that exist.
+Never invent a digest and never edit `ix-index.json` by hand. Generate it:
+
+```bash
+ix marketplace index catalog.json --output-dir . --from-source-list
+```
+
+A change that adds or changes a published entry runs `ix module validate` and
+`ix module test` on the exact artifact it names.
