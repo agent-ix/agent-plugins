@@ -53,5 +53,18 @@ Never invent a digest and never edit `ix-index.json` by hand. Generate it:
 ix marketplace index catalog.json --output-dir . --from-source-list
 ```
 
+Released `ix` versions refuse an index with a field they do not know, so use only
+these fields:
+
+| Field in `catalog.json` | Content |
+|---|---|
+| `publishers` | Publishers other than `agent-ix`: `name` and `repository` (HTTPS address) of each. |
+| `withdrawals` | Withdrawn releases: `module` (`publisher/name`), `version`, `digests`, `status` (`advisory`, `blocked` or `lifted`), `reason`, an optional `replacement` version and `revision`, which starts at 1. |
+| `ix.publisher` | Publisher of an entry that is not from `agent-ix`. `publishers` must list it. |
+| `ix.published.review` | `reviewer` and `date` (`YYYY-MM-DD`) of the review of this release. |
+
+The index format also has `assignments`. This catalog cannot use it, and the
+generator refuses it.
+
 A change that adds or changes a published entry runs `ix module validate` and
 `ix module test` on the exact artifact it names.

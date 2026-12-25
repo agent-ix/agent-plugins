@@ -22,8 +22,9 @@ This repository holds two things from one source list, [catalog.json](catalog.js
   the root of this repository, its built-in `official` source (publisher
   `agent-ix`).
 
-No module archives are published yet, so there is no `ix-index.json` and `ix`
-lists no official modules.
+No module archives are published yet, so there is no `ix-index.json`. `ix` skips
+the official source with a note and uses your other sources. Set
+`IX_OFFICIAL_CATALOG=off` to leave the source out.
 
 ## Plugins
 

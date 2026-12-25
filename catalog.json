@@ -212,5 +212,7 @@
       "description": "IX Flow, Quire and Quoin at versions tested together.",
       "ix": { "module": "starter" }
     }
-  ]
+  ],
+  "publishers": [],
+  "withdrawals": []
 }
