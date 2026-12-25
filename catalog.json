@@ -70,7 +70,7 @@
     },
     {
       "name": "ix-flow",
-      "ix": { "module": "ix-flow" },
+      "ix": { "module": "flow" },
       "repo": "agent-ix/ix-flow",
       "visibility": "public",
       "group": "Workflow authoring and execution",
