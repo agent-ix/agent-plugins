@@ -1,0 +1,17 @@
+manifest_version = 1
+id = "acme/count"
+version = "0.1.0"
+
+[compatibility]
+host = ">=0.1.0"
+protocols = [1]
+platforms = ["linux/x86_64"]
+
+[[commands]]
+root = "count"
+
+[[commands.routes]]
+path = ["words"]
+help = "Count the words in a text"
+executable = { entrypoint = "bin/count", mode = "structured" }
+arguments = [{ name = "text", kind = "positional", help = "Text to count", repeatable = true }]

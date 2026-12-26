@@ -1,0 +1,5 @@
+[[cases]]
+name = "greets by name"
+command = ["hello"]
+arguments = ["Ada"]
+expect = { exit = 0 }

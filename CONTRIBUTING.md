@@ -73,4 +73,7 @@ The index format also has `assignments`. This catalog cannot use it, and the
 generator refuses it.
 
 A change that adds or changes a published entry runs `ix module validate` and
-`ix module test` on the exact artifact it names.
+`ix module test` on the exact artifact it names. Follow the
+[review procedure](docs/reviewing-modules.md) for a claim, a release or a
+withdrawal of another publisher. The [publishing guide](docs/publishing-modules.md)
+has the steps for the publisher.

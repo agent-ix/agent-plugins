@@ -26,6 +26,8 @@ No module archives are published yet, so there is no `ix-index.json`. `ix` skips
 the official source with a note and uses your other sources. Set
 `IX_OFFICIAL_CATALOG=off` to leave the source out.
 
+To make a module of your own, follow the [publishing guide](docs/publishing-modules.md).
+
 ## Plugins
 
 | Group                            | Plugin                                                                     | Plugin version | Purpose                                                       |

@@ -1,0 +1,10 @@
+[[cases]]
+name = "counts words"
+command = ["count", "words"]
+arguments = ["one two", "three"]
+expect = { report = "ok" }
+
+[[cases]]
+name = "refuses empty text"
+command = ["count", "words"]
+expect = { report = "invalid" }
