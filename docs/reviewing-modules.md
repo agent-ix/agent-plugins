@@ -2,7 +2,7 @@
 
 This procedure is for Agent IX maintainers. It covers a claim to a publisher
 name, a new release and a withdrawal. Start each command by hand. The examples
-use the publisher `acme` and pull request 123.
+use the publisher `acme`.
 
 The reviewer is not the author of the change.
 

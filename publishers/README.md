@@ -15,7 +15,7 @@ Copy this template:
 | GitHub account | acme |
 | Account ID | 1234567 |
 | Repository | https://github.com/acme/ix-modules |
-| Claim | https://github.com/agent-ix/agent-plugins/pull/123 |
+| Claim | https://github.com/agent-ix/agent-plugins/pull/<number> |
 | Proof | https://github.com/acme/ix-modules/blob/<full commit ID>/ix-publisher.txt |
 | Accepted | 2027-01-15 by <reviewer> |
 | State | active |

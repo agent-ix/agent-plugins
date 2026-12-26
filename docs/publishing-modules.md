@@ -178,7 +178,7 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
 
    ```text
    publisher: acme
-   claim: https://github.com/agent-ix/agent-plugins/pull/123
+   claim: https://github.com/agent-ix/agent-plugins/pull/<number>
    ```
 
 3. Add the link to the file, at its full commit ID, to your record.
