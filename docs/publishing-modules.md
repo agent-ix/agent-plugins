@@ -13,6 +13,8 @@ You need `ix`, a GitHub account and Linux or macOS. No SDK is necessary.
 
 ## Choose how ix runs your program
 
+Each command of a module uses one of two modes:
+
 | Mode | Use it when | What your program does |
 |---|---|---|
 | `passthrough` | You have a command-line tool, or want to start quickly. | Reads its arguments and writes to the terminal. |
@@ -108,7 +110,7 @@ platforms = ["linux/x86_64"]
 executable = { entrypoint = "bin/count", mode = "structured" }
 ```
 
-Build the program into the module directory and check it:
+Build the program, copy it into the module directory and check that directory:
 
 ```bash
 cd examples/structured
