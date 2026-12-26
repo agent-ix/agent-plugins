@@ -1,52 +1,157 @@
 # Review modules of other publishers
 
 This procedure is for Agent IX maintainers. It covers a claim to a publisher
-name, a new release and a withdrawal. Start each command by hand. The examples
-use the publisher `acme`.
+name, a change of repository, a new release and a withdrawal. Start each command
+by hand. The examples use the publisher `acme`.
 
-The reviewer is not the author of the change.
+The reviewer is not the author of the change. The publisher controls the branch of
+the pull request until the merge, so rely only on what is on `main` and what you
+check yourself.
+
+## Start each review
+
+1. Check out the pull request and merge `main` into it:
+
+   ```bash
+   gh pr checkout <number>
+   git fetch origin
+   git merge origin/main
+   ```
+
+2. List the changed files, and refuse the pull request if it changes another file
+   than those in the table:
+
+   ```bash
+   git diff --name-status origin/main
+   ```
+
+   | Change | Files |
+   |---|---|
+   | Claim or change of repository | `publishers/acme.md`, `catalog.json` |
+   | Release or withdrawal | `catalog.json`, `ix-index.json` |
+   | Change of state | `publishers/acme.md` |
+
+3. Read the change to the source list. It has one field per line, unlike
+   `ix-index.json`. Refuse a change to an entry of another publisher or module:
+
+   ```bash
+   git diff origin/main -- catalog.json
+   ```
+
+## Finish each review
+
+1. For a release or a withdrawal, generate the index. Do this also when the pull
+   request already has one:
+
+   ```bash
+   ix marketplace index catalog.json --output-dir . --from-source-list
+   ```
+
+   `ix` reads only `ix-index.json`. Without it, the change reaches no user.
+2. Commit your changes, push them and print the full commit ID:
+
+   ```bash
+   git add catalog.json ix-index.json
+   git commit -m "Record the review"
+   git push
+   git rev-parse HEAD
+   ```
+
+   For a claim, add `publishers/acme.md` in place of `ix-index.json`. If GitHub does
+   not let you push to the branch of the publisher, push the same commit to a
+   branch of this repository. Open a pull request from it and link the first one.
+3. Check that this commit has the index. The first command must print nothing, and
+   the second must list `ix-index.json`:
+
+   ```bash
+   git status --short
+   git diff --name-only origin/main HEAD
+   ```
+
+   For a claim, the second command lists the record and `catalog.json`.
+4. Comment on the pull request with the full commit ID and what you checked.
+5. Merge exactly that commit:
+
+   ```bash
+   gh pr merge <number> --squash --match-head-commit <full commit ID>
+   ```
+
+If somebody else pushes a commit after you started, begin again at
+[the first step](#start-each-review), also when no digest changed.
 
 ## Review a claim
 
-1. Check the name against the
+1. [Start the review](#start-each-review). The change adds one record and one
+   entry in `publishers`.
+2. Check the name against the
    [name rules](https://github.com/agent-ix/ix-module/blob/main/spec/functional/FR-003-publisher-names.md).
-   Refuse a reserved name, a look-alike and a name with a file in `publishers`.
-   Also refuse a name that would mislead users about who publishes the module,
-   such as the name of a known company or a misspelled Agent IX name.
-2. Compare the owner and account ID of the repository with the record. The
+   Refuse a reserved name, a look-alike and a name with a file in `publishers` on
+   `main`. Also refuse a name that would mislead users about who publishes the
+   module, such as the name of a known company or a misspelled Agent IX name.
+3. Compare the owner and account ID of the repository with the record. The
    repository must be public:
 
    ```bash
    gh api repos/acme/ix-modules --jq '.owner.login, .owner.id, .visibility'
    ```
 
-3. Read the proof on the default branch. It must name the publisher and this pull
+4. Read the proof on the default branch. It must name the publisher and this pull
    request:
 
    ```bash
    gh api repos/acme/ix-modules/contents/ix-publisher.txt -H "Accept: application/vnd.github.raw"
    ```
 
-4. Check that the record links to the same file at a full commit ID, and that
+5. Check that the record links to the same file at a full commit ID, and that
    `publishers` in `catalog.json` has the same name and repository.
-5. Fill in `Accepted` in the record and merge.
+6. Fill in `Accepted` in the record and [finish the review](#finish-each-review).
+
+## Review a change of repository
+
+1. [Start the review](#start-each-review). In the record, only `GitHub account`,
+   `Repository`, `Claim` and `Proof` can change. In `catalog.json`, only the
+   `repository` of this publisher can change.
+2. Read the record on `main`. Its state must be `active`:
+
+   ```bash
+   git show origin/main:publishers/acme.md
+   ```
+
+3. Do steps 3 to 5 of a claim for the new repository. Compare the account ID with
+   the record on `main`. The proof must name the pull request of this change. Refuse
+   a proof that names the first claim.
+4. Fill in `Accepted` in the record. If `ix-index.json` exists on `main`, generate
+   and commit it too. [Finish the review](#finish-each-review).
 
 ## Review a release
 
-Do step 5 on a disposable machine without credentials, because it runs the code
+Do step 6 on a disposable machine without credentials, because it runs the code
 of the publisher.
 
-1. Check that the record of the publisher has the state `active`. Run the
-   command of step 2 of a claim again and compare the account ID.
-2. Check that no accepted digest changes. Search the history of the catalog for
-   the module, and refuse the pull request if an earlier commit lists the same
-   version and platform with another digest:
+1. [Start the review](#start-each-review). Only the entry of this module can
+   change.
+2. Read the record on `main`, never the one in the pull request. Its state must be
+   `active`:
 
    ```bash
-   git log -p --follow -- catalog.json
+   git show origin/main:publishers/acme.md
    ```
 
-3. Download the packages from a release of the recorded repository and compare
+   Then compare its account ID with the present owner of the repository:
+
+   ```bash
+   gh api repos/acme/ix-modules --jq '.owner.login, .owner.id, .visibility'
+   ```
+
+3. Search the accepted history of the catalog for the module. Refuse the pull
+   request if an earlier commit lists the same version and platform with another
+   digest. Also refuse a version with an `advisory` or `blocked` withdrawal:
+
+   ```bash
+   git log -p origin/main -- catalog.json
+   ```
+
+4. Download the packages from a release of the recorded repository and compare
    each digest with `catalog.json`:
 
    ```bash
@@ -55,40 +160,55 @@ of the publisher.
    ```
 
    Stop if a digest differs. Do not run the package.
-4. Validate each package for its platform. The module, version and contributions
+5. Validate each package for its platform. The module, version and contributions
    in the report must be those of the entry:
 
    ```bash
    ix module validate packages/hello-0.1.0-linux-x86_64.tar --platform linux/x86_64 --json
    ```
 
-5. Test each package on its platform:
+6. Test each package on its platform:
 
    ```bash
    ix module test packages/hello-0.1.0-linux-x86_64.tar
    ```
 
-6. Add your GitHub login and the date to the entry, in `ix.published`:
+7. Remove `packages`. Add your GitHub login and the date to the entry, in
+   `ix.published`:
 
    ```json
    "review": { "reviewer": "octocat", "date": "2027-01-15" }
    ```
 
-7. Generate the index and read its diff. Only this module may change:
-
-   ```bash
-   ix marketplace index catalog.json --output-dir . --from-source-list
-   git diff ix-index.json
-   ```
-
-8. Comment on the pull request with the version of `ix`, each digest and
-   platform, and the result of steps 4 and 5. Then merge.
-
-If a later push changes a digest, start again at step 1.
+8. [Finish the review](#finish-each-review). The comment also has the version of
+   `ix`, each digest and platform, and the result of steps 5 and 6.
 
 ## Withdraw a release
 
-1. Choose the status:
+1. If the request comes from a pull request, [start the review](#start-each-review).
+   Then check who asks for the withdrawal:
+
+   ```bash
+   gh pr view <number> --json author --jq .author.login
+   gh api users/<login> --jq .id
+   ```
+
+   The ID must be the account ID in the record on `main`. For an organization, the
+   owner of the repository must still have the recorded ID, and this command must
+   succeed:
+
+   ```bash
+   gh api orgs/acme/public_members/<login>
+   ```
+
+   A publisher can withdraw only its own modules. Treat a request of anybody else
+   as a report: decide yourself whether the release is unfit, and write the reason
+   yourself.
+2. For a change to an existing withdrawal, find who made it, in the history of
+   `catalog.json` and the pull request of that commit. Only a maintainer can change
+   or lift a withdrawal that a maintainer made. A publisher can change or lift one
+   that it requested.
+3. Choose the status:
 
    | Status | Use it when | Installed copy |
    |---|---|---|
@@ -96,8 +216,14 @@ If a later push changes a digest, start again at step 1.
    | `blocked` | The release is malicious or destroys data. | Does not run |
    | `lifted` | An earlier withdrawal was a mistake. | Runs |
 
-2. Add the release to `withdrawals` in `catalog.json`. List the digest of every
-   platform of that version:
+4. Find every digest that the catalog ever listed for that version, on all
+   platforms. An entry has only its newest version, so read the history:
+
+   ```bash
+   git log -p origin/main -- catalog.json
+   ```
+
+5. Add the release to `withdrawals` in `catalog.json` and copy the digests:
 
    ```json
    {
@@ -111,13 +237,29 @@ If a later push changes a digest, start again at step 1.
    }
    ```
 
-   Leave out `replacement` when no fixed version is listed. Users see `reason`.
-3. To change or lift a withdrawal, edit its entry and raise `revision` by 1. Never
+   Leave out `replacement` when no fixed version is listed. Users see `reason`. No
+   command finds a wrong or missing digest, and a release with such a digest stays
+   installable.
+6. To change or lift a withdrawal, edit its entry and raise `revision` by 1. Never
    remove an entry, because that does not lift the withdrawal.
-4. Generate the index and read its diff, as for a release.
-5. Get a review from a second maintainer and merge. For `blocked`, you can merge
-   first and get the review afterwards.
+7. Get a review from a second maintainer, who repeats step 4 and compares each
+   digest. For `blocked`, you can merge first and get this review afterwards.
+8. [Finish the review](#finish-each-review).
 
-A user gets the withdrawal when `ix` next refreshes the catalog. If the publisher
-itself caused the problem, set the state in its record to `left`. This keeps its
-name claimed.
+A user gets the withdrawal when `ix` next refreshes the catalog.
+
+## Remove a publisher
+
+Remove a publisher that published a malicious release on purpose, or that lost
+control of its account. The state in the record stops new releases only, and `ix`
+does not read it. Withdraw the releases too.
+
+1. List each module, version and digest of the publisher in the history of
+   `catalog.json`.
+2. [Withdraw](#withdraw-a-release) each version. Use `blocked` for a malicious one
+   and `advisory` for the others.
+3. In a second pull request, set `State` in its record to `left`. Keep the record,
+   so that the name stays claimed.
+
+A publisher that leaves by its own choice gets the state `left`. Its releases stay
+listed.

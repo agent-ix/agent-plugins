@@ -5,9 +5,10 @@ directory to an entry in the official catalog. It uses the publisher `acme`,
 which owns the public repository `github.com/acme/ix-modules`.
 
 The official catalog does not take entries of other publishers yet. `ix` must
-first show who published and reviewed a module, the catalog needs a place for
-the packages, and the terms for publishers are not published. You can already
-build, test and share a module from [your own catalog](#share-it-from-your-own-catalog).
+first show who published and reviewed a module and act on withdrawals, the
+catalog needs a place for the packages, and the terms for publishers are not
+published. You can already build, test and share a module from
+[your own catalog](#share-it-from-your-own-catalog).
 
 You need `ix`, a GitHub account and Linux or macOS. No SDK is necessary.
 
@@ -34,7 +35,7 @@ version = "0.1.0"
 
 [compatibility]
 host = ">=0.1.0"
-platforms = ["linux/x86_64"]
+platforms = ["linux/x86_64", "linux/aarch64", "macos/x86_64", "macos/aarch64"]
 
 [[commands]]
 root = "hello"
@@ -45,6 +46,11 @@ help = "Greet someone"
 executable = { entrypoint = "bin/hello", mode = "passthrough" }
 arguments = [{ name = "name", kind = "positional", help = "Who to greet" }]
 ```
+
+`platforms` lists every platform that you publish a package for, as
+`<os>/<architecture>`. `ix` refuses the module on every other platform, also when
+you validate, test or package it. If the list does not have the platform of your
+machine, add it.
 
 `bin/hello` is the program. It can be a script or a binary, in any language:
 
@@ -103,7 +109,7 @@ The manifest declares the protocol version and the mode:
 [compatibility]
 host = ">=0.1.0"
 protocols = [1]
-platforms = ["linux/x86_64"]
+platforms = ["linux/x86_64", "linux/aarch64", "macos/x86_64", "macos/aarch64"]
 ```
 
 ```toml
@@ -123,14 +129,18 @@ ix module test module
 
 ## Package it
 
+The output directory must exist:
+
 ```bash
+mkdir -p dist
 ix module package examples/passthrough --output-dir dist
 ```
 
 `dist` then has the package, `hello-0.1.0-linux-x86_64.tar`, and `ix-index.json`
 with its digest. Run the command once for each platform, with
-`--platform <os/arch>`, on a directory with the program for that platform. Then
-check each package, because users install the package and not the directory:
+`--platform <os/arch>`, on a directory with the program for that platform. The
+manifest must list that platform. Then check each package, because users install
+the package and not the directory:
 
 ```bash
 ix module validate dist/hello-0.1.0-linux-x86_64.tar
@@ -149,6 +159,14 @@ ix marketplace add acme/ix-modules
 ix install acme/hello
 ```
 
+This short form expects that the publisher name is your GitHub account name in
+lowercase. For another name, users give the address and the publisher:
+
+```bash
+ix marketplace add acme --publisher acme --kind https \
+  --location https://raw.githubusercontent.com/acme-org/ix-modules/HEAD/ix-index.json
+```
+
 ## Claim your name
 
 A claim binds a publisher name to one GitHub account, permanently.
@@ -160,8 +178,8 @@ look like them, such as `agent-1x`, are reserved. The
 give the full list. A name with a file in [`publishers`](../publishers) is taken.
 
 1. Open a pull request that adds `publishers/acme.md` from the
-   [template](../publishers/README.md), without the proof, and adds your entry to
-   `publishers` in `catalog.json`:
+   [template](../publishers/README.md), without `Claim` and `Proof`. In the same
+   pull request, add your entry to `publishers` in `catalog.json`:
 
    ```json
    { "name": "acme", "repository": "https://github.com/acme/ix-modules" }
@@ -181,10 +199,20 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
    claim: https://github.com/agent-ix/agent-plugins/pull/<number>
    ```
 
-3. Add the link to the file, at its full commit ID, to your record.
+3. Add the address of the pull request and the link to the file, at its full
+   commit ID, to your record.
 
-Keep the file in the repository. A reviewer reads it again when the repository
-changes.
+### Move your repository
+
+The new repository must belong to the same GitHub account ID.
+
+1. Open a pull request that changes `Repository` in your record and `repository`
+   in your entry of `publishers`.
+2. Commit `ix-publisher.txt` to the new repository. Its `claim` line has the
+   address of this pull request. A file with the address of your first claim is
+   refused.
+3. Change `Claim` and `Proof` in your record. If your account has a new name,
+   also change `GitHub account`.
 
 ## List a release
 
@@ -221,11 +249,14 @@ changes.
    }
    ```
 
+   Change no other file and no other entry. The reviewer adds the review record
+   and `ix-index.json`.
 3. Link the GitHub release and your source commit in the pull request.
 
 A maintainer of Agent IX runs `ix module validate` and `ix module test` on each
-package, adds the review record and merges. There is no promised response time.
-Each new version needs a new review.
+package, adds the review record and merges. A commit that you push after the check
+needs a new check. There is no promised response time. Each new version needs a new
+review.
 
 ## What users should know
 
@@ -238,3 +269,8 @@ and sends.
 
 Open a pull request that adds the release to `withdrawals` in `catalog.json`. The
 [withdrawal steps](reviewing-modules.md#withdraw-a-release) explain the fields.
+Open it from the GitHub account of your record or, for an organization, from the
+account of a public member.
+
+You can later change or lift a withdrawal that you requested. Only a maintainer
+can change or lift one that a maintainer made.

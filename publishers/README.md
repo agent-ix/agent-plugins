@@ -21,5 +21,5 @@ Copy this template:
 | State | active |
 ```
 
-`State` is `active`, or `left` for a publisher that left or was removed. The
-reviewer fills in `Accepted`.
+`State` is `active`, or `left` for a publisher that left or was removed. Only an
+Agent IX maintainer changes `State` and `Accepted`.
