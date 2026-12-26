@@ -17,8 +17,8 @@ relationships:
 
 ## Description
 
-When a change lists a release of a publisher outside Agent IX, a reviewer shall
-check the exact packages that it names before merge.
+When a change adds or updates a published module, the reviewer shall check the
+exact packages it names before merge. This applies to Agent IX and outside releases.
 
 ## Behavior
 
@@ -29,12 +29,12 @@ request, a merge or a commit.
 
 The reviewer shall refuse the change unless all of these are true:
 
-- The record of the publisher on `main` has the state `active`, and the owner of
+- For an outside publisher, its record on `main` has the state `active`, and the owner of
   its repository still has the account ID of that record. The reviewer does not
   use a record from the pull request.
-- Compared with `main`, the change contains only the entry of this module in
-  `catalog.json` and the generated index.
-- Each package comes from a release of the recorded repository.
+- An outside release changes only its entry in `catalog.json` and the generated
+  index compared with `main`.
+- Each outside package comes from a release of the recorded repository.
 - The SHA-256 digest of each package equals the digest in `catalog.json`.
 - `ix module validate` accepts each package for its platform and reports the
   module, version and contributions that the entry names.
@@ -44,6 +44,13 @@ The reviewer shall refuse the change unless all of these are true:
 
 `ix module test` runs the code of the publisher. The reviewer runs it on a
 disposable machine that has no credentials.
+
+The local check shall use a trusted, pinned `ix` to generate the index for
+`main` and for the proposed source list. Each new or changed listing requires
+all its packages beside the proposed index. The check shall refuse missing or
+changed bytes and mismatched validation reports before starting any module.
+Each machine shall run tests only for its own platform. The reviewer shall
+collect passing results for every listed platform of every changed entry.
 
 Before merge, the reviewer records the name and date in `ix.published.review`
 of the entry, generates `ix-index.json` and commits both. `ix` reads only the
@@ -68,6 +75,9 @@ the code is harmless, and `ix` does not confine a module.
 | FR-002-AC-4 | No workflow starts on `push`, `pull_request`, `pull_request_target`, `merge_group` or `schedule`. | Inspection |
 | FR-002-AC-5 | A release pull request that also changes a publisher record, another entry or another file is refused, also when it brings a generated index. | Demonstration |
 | FR-002-AC-6 | The merged commit is the one in the recorded result, and its index is the one that `ix` generates from its `catalog.json`. | Inspection |
+| FR-002-AC-7 | Adding or updating an entry in either list selects every package of that entry. An unchanged listing and an unpublished name select none. | Test |
+| FR-002-AC-8 | A missing archive, a stale index or a report with a different module, version, platform or contributions stops the check before any test starts. | Test |
+| FR-002-AC-9 | For a release with two platforms, each machine validates both archives and runs only its native archive. A failed native case fails the check. | Test |
 
 ## Dependencies
 
