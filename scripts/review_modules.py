@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import stat
 import subprocess
 import sys
@@ -101,15 +100,12 @@ def changed_packages(previous, proposed):
 def stage(root, artifact, archive):
     location = artifact["location"]
     source = regular_file(root, location)
+    digest = hashlib.sha256()
     with source.open("rb") as incoming, archive.open("xb") as output:
-        shutil.copyfileobj(incoming, output)
-    check_digest(archive, artifact)
-
-
-def check_digest(archive, artifact):
-    with archive.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if f"sha256:{digest}" != artifact["digest"]:
+        for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
+            digest.update(chunk)
+            output.write(chunk)
+    if f"sha256:{digest.hexdigest()}" != artifact["digest"]:
         raise ValueError(f"Digest mismatch: {artifact['location']!r}")
 
 
@@ -144,7 +140,7 @@ def review(ix, base, candidate, test_native):
             stage(candidate, artifact, archive)
             packages.append((archive, artifact, expected))
 
-        if not packages:
+        if not packages and test_native is None:
             print("No new or changed published modules.")
             return
 
@@ -177,26 +173,28 @@ def review(ix, base, candidate, test_native):
                 flush=True,
             )
 
-        if not test_native:
+        if test_native is None:
             print("Validation only. Native tests required for every listed platform.")
             return
-        if not any(expected["platform"] == native for _, _, expected in packages):
-            raise ValueError(f"No changed package for this host ({native})")
-        for archive, artifact, expected in packages:
-            if expected["platform"] != native:
-                print("Needs native test", expected["platform"], artifact["digest"])
-                continue
-            # An earlier case is publisher code, so check the snapshot again.
-            check_digest(archive, artifact)
-            run_ix(ix, work, "module", "test", archive)
-            print(
-                "Tested",
-                expected["module"],
-                expected["version"],
-                native,
-                artifact["digest"],
-                flush=True,
-            )
+        # Publisher code could rewrite another archive owned by this account.
+        # Start only one archive per disposable host, after the whole preflight.
+        selected = [
+            (archive, expected)
+            for archive, artifact, expected in packages
+            if expected["platform"] == native and artifact["digest"] == test_native
+        ]
+        if len(selected) != 1:
+            raise ValueError(f"Select exactly one changed digest for {native}")
+        archive, expected = selected[0]
+        run_ix(ix, work, "module", "test", archive)
+        print(
+            "Tested",
+            expected["module"],
+            expected["version"],
+            native,
+            test_native,
+            flush=True,
+        )
 
 
 def main():
@@ -209,8 +207,8 @@ def main():
     )
     parser.add_argument(
         "--test-native",
-        action="store_true",
-        help="Run publisher code on a disposable, credential-free host",
+        metavar="SHA256_DIGEST",
+        help="Run one exact native package on a fresh, credential-free disposable host",
     )
     args = parser.parse_args()
     try:

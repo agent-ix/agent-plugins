@@ -49,8 +49,9 @@ The local check shall use a trusted, pinned `ix` to generate the index for
 `main` and for the proposed source list. Each new or changed listing requires
 all its packages beside the proposed index. The check shall refuse missing or
 changed bytes and mismatched validation reports before starting any module.
-Each machine shall run tests only for its own platform. The reviewer shall
-collect passing results for every listed platform of every changed entry.
+Each fresh machine shall test one selected digest for its own platform and
+then be discarded. The reviewer shall collect passing results for every
+listed platform of every changed entry.
 
 Before merge, the reviewer records the name and date in `ix.published.review`
 of the entry, generates `ix-index.json` and commits both. `ix` reads only the
@@ -73,11 +74,11 @@ the code is harmless, and `ix` does not confine a module.
 | FR-002-AC-2 | A package whose bytes differ from the listed digest is refused before any of its code runs. | Demonstration |
 | FR-002-AC-3 | A change that gives an accepted module, version and platform another digest is refused. | Demonstration |
 | FR-002-AC-4 | No workflow starts on `push`, `pull_request`, `pull_request_target`, `merge_group` or `schedule`. | Inspection |
-| FR-002-AC-5 | A release pull request that also changes a publisher record, another entry or another file is refused, also when it brings a generated index. | Demonstration |
+| FR-002-AC-5 | An outside release pull request that also changes a publisher record, another entry or another file is refused even with a generated index. | Demonstration |
 | FR-002-AC-6 | The merged commit is the one in the recorded result, and its index is the one that `ix` generates from its `catalog.json`. | Inspection |
 | FR-002-AC-7 | Adding or updating an entry in either list selects every package of that entry. An unchanged listing and an unpublished name select none. | Test |
-| FR-002-AC-8 | A missing archive, a stale index or a report with a different module, version, platform or contributions stops the check before any test starts. | Test |
-| FR-002-AC-9 | For a release with two platforms, each machine validates both archives and runs only its native archive. A failed native case fails the check. | Test |
+| FR-002-AC-8 | For both Agent IX and outside releases, a missing archive, a stale index or a mismatch of module, version, platform or contributions in any selected archive stops the check before any test starts. | Test |
+| FR-002-AC-9 | A fresh machine validates all selected packages and tests only the requested native digest. The check fails for a digest with no unique native match or a failed native case. | Test |
 
 ## Dependencies
 

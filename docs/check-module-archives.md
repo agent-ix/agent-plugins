@@ -39,20 +39,21 @@ release. A disposable machine without credentials is required because
 
    It copies each selected file, verifies its SHA-256 digest, then checks the
    module ID, version, platform and contributions from `ix module validate`.
-2. On each listed platform, use the same inputs and a native host. This command
-   repeats the checks and calls `ix module test` on the verified copies for
-   that host.
+2. For each `Validated` line use a **fresh disposable machine** of the named
+   platform, with the same trusted inputs. Copy its full `sha256:…` value to
+   `DIGEST`. This command repeats all checks and runs `ix module test` for
+   that one digest. A publisher's test can change other files under the
+   same account. Discard the machine after this invocation.
 
    ```bash
-   python3 -I scripts/review_modules.py --ix /trusted/bin/ix --candidate /review/candidate --test-native
+   python3 -I scripts/review_modules.py --ix /trusted/bin/ix --candidate /review/candidate --test-native "$DIGEST"
    ```
 
 ## Result
 
 Refuse a nonzero exit or a missing result. Collect a `Tested` line for every
-changed module, version, platform and digest. A `Validated` line or a pending
-platform leaves review incomplete. Record the trusted base and candidate
-commit IDs and the output together. Discard each machine after the run.
+changed module, version, platform and digest. Record the trusted base and
+candidate commit IDs and the output together.
 
 For outside publishers also follow the [ownership and history checks](reviewing-modules.md#review-a-release).
 To test the checker itself with this repository's greeting example, use pytest 8.4.2

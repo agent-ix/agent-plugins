@@ -76,7 +76,7 @@ Before merging any new or changed published entry, run the
 [local archive check](docs/check-module-archives.md)
 from a trusted checkout of `main` on each listed platform. The check uses a
 pinned Rust `ix` to compare both source lists, validate the named archives and
-run their native cases. Follow the
+run each digest's native cases on a fresh machine. Follow the
 [review procedure](docs/reviewing-modules.md) for a claim, a release or a
 withdrawal of another publisher. The [publishing guide](docs/publishing-modules.md)
 has the steps for the publisher.
