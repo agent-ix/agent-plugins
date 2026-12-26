@@ -125,8 +125,8 @@ If somebody else pushes a commit after you started, begin again at
 
 ## Review a release
 
-Do step 6 on a disposable machine without credentials, because it runs the code
-of the publisher.
+For an outside publisher, check ownership and release history before running
+the archive check below. Agent IX releases use the same archive check.
 
 1. [Start the review](#start-each-review). Only the entry of this module can
    change.
@@ -160,28 +160,19 @@ of the publisher.
    ```
 
    Stop if a digest differs. Do not run the package.
-5. Validate each package for its platform. The module, version and contributions
-   in the report must be those of the entry:
-
-   ```bash
-   ix module validate packages/hello-0.1.0-linux-x86_64.tar --platform linux/x86_64 --json
-   ```
-
-6. Test each package on its platform:
-
-   ```bash
-   ix module test packages/hello-0.1.0-linux-x86_64.tar
-   ```
-
-7. Remove `packages`. Add your GitHub login and the date to the entry, in
+5. Add your GitHub login and the date to the entry, in
    `ix.published`:
 
    ```json
    "review": { "reviewer": "octocat", "date": "2027-01-15" }
    ```
 
-8. [Finish the review](#finish-each-review). The comment also has the version of
-   `ix`, each digest and platform, and the result of steps 5 and 6.
+6. Generate and commit the index. [Check the exact archives](check-module-archives.md)
+   for this commit on every listed platform. Keep downloaded archives out of
+   the commit. Each package must be available beside the official index at
+   its listed location before the release reaches users.
+7. [Finish the review](#finish-each-review). The comment also has the version of
+   `ix`, each digest and platform, and the validation and test results.
 
 ## Withdraw a release
 
