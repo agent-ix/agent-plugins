@@ -43,9 +43,24 @@ ID of the account, which does not. A repository whose owner has another ID is
 not the repository of the publisher.
 
 The catalog shall keep each record. If a publisher leaves, then the state in its
-record becomes `left` and the name stays claimed. A publisher that renames or
-moves its repository changes its record with a new proof from the same account
-ID.
+record becomes `left` and the name stays claimed. Its releases stay listed. Only
+an Agent IX maintainer changes the state.
+
+### Change of repository
+
+A publisher that renames or moves its repository opens a pull request that
+changes its record. The new repository has its own `ix-publisher.txt`, whose
+`claim` line names this pull request and not the first claim. The reviewer
+compares the account ID of the new repository with the record on `main`. Only the
+account login, repository, claim, proof and acceptance can change in the record.
+
+### Removal
+
+A maintainer removes a publisher that published a malicious release on purpose or
+lost control of its account. The state becomes `left`, and a maintainer
+[withdraws](./FR-003-withdraw-release.md) every release of the publisher that the
+catalog ever listed: `blocked` for a malicious one and `advisory` for the others.
+The state alone does not stop an installation, because `ix` does not read it.
 
 ## Acceptance Criteria
 
@@ -55,6 +70,8 @@ ID.
 | FR-001-AC-2 | A claim is refused when the proof is absent, names another publisher or another pull request, or is in a repository of another account ID. | Demonstration |
 | FR-001-AC-3 | A claim is refused for a reserved name, a look-alike and a name with a record, also a record in state `left`. | Demonstration |
 | FR-001-AC-4 | No change deletes a record or gives it to another account ID. | Inspection |
+| FR-001-AC-5 | A change of repository is refused when the proof is absent from the new repository, names the first claim, or is in a repository of an account ID other than the one in the record on `main`. | Demonstration |
+| FR-001-AC-6 | After a removal, the state is `left` and each release of the publisher that the catalog ever listed has an `advisory` or `blocked` withdrawal. | Inspection |
 
 ## Dependencies
 
