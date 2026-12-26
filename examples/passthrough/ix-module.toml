@@ -1,0 +1,16 @@
+manifest_version = 1
+id = "acme/hello"
+version = "0.1.0"
+
+[compatibility]
+host = ">=0.1.0"
+platforms = ["linux/x86_64", "linux/aarch64", "macos/x86_64", "macos/aarch64"]
+
+[[commands]]
+root = "hello"
+
+[[commands.routes]]
+path = []
+help = "Greet someone"
+executable = { entrypoint = "bin/hello", mode = "passthrough" }
+arguments = [{ name = "name", kind = "positional", help = "Who to greet" }]

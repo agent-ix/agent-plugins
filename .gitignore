@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+target/
+*-target/
+.worktrees/
+examples/structured/module/bin/
