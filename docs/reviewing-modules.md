@@ -38,6 +38,23 @@ check yourself.
    git diff origin/main -- catalog.json
    ```
 
+## Run the change check
+
+This command compares the candidate with `main` and applies the rules for claims,
+releases and withdrawals that need no package. Run it from a separate, clean and
+complete checkout of `main`, never from the branch of the pull request:
+
+```bash
+python3 -I scripts/catalog.py --candidate /review/candidate
+```
+
+The candidate is an export of the commit after you merged `main` into it. The
+check refuses a pull request that changes another entry, list or file, a publisher
+without an active record, a repository of another account, a removed record or
+withdrawal, a digest that differs from an accepted one, and a withdrawn version.
+The [check workflow](../.github/workflows/check-modules.yml) runs it first. The
+steps below explain each rule and what you still decide yourself.
+
 ## Finish each review
 
 1. For a release or a withdrawal, generate the index. Do this also when the pull
@@ -236,9 +253,9 @@ the archive check below. Agent IX releases use the same archive check.
    }
    ```
 
-   Leave out `replacement` when no fixed version is listed. Users see `reason`. No
-   command finds a wrong or missing digest, and a release with such a digest stays
-   installable.
+   Leave out `replacement` when no fixed version is listed. Users see `reason`. The
+   change check compares the digests with the history of `main`. A release whose
+   digest is missing stays installable.
 6. To change or lift a withdrawal, edit its entry and raise `revision` by 1. Never
    remove an entry, because that does not lift the withdrawal.
 7. Get a review from a second maintainer, who repeats step 4 and compares each

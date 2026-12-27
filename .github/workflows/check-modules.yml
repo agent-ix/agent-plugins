@@ -27,12 +27,15 @@ jobs:
         with:
           ref: main
           path: trusted
+          # The change check reads every listed digest from the history.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.commit }}
           path: candidate
           persist-credentials: false
+      - run: python3 -I trusted/scripts/catalog.py --candidate candidate
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: agent-ix/ix-cli
