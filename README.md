@@ -23,14 +23,15 @@ This repository holds two things from one source list, [catalog.json](catalog.js
   `agent-ix`).
 
 The index lists the modules `agent-ix/flow`, `agent-ix/quire`, `agent-ix/quoin`,
-`agent-ix/signet` and `agent-ix/assurance`. No released `ix` can install them yet.
-They need a build with
+`agent-ix/signet` and `agent-ix/assurance`, and the starter set `agent-ix/starter`:
+Flow, Quire and Quoin at versions that were tested together. No released `ix` can
+install them yet. They need a build with
 [ix-cli#109](https://github.com/agent-ix/ix-cli/pull/109), which reads this index,
 and [ix-cli#111](https://github.com/agent-ix/ix-cli/pull/111), which installs from
 a catalog. Quoin needs Flow and Quire, so `ix install agent-ix/quoin` installs all
 three. Its workflows also need the `quoin` and `ix-flow` commands on your `PATH`.
 Some commands of `ix assurance` need `quoin`, `quire`, `ix-flow`, `git` or `gh` there.
-Quire and Quoin have no package for Intel Macs.
+Quire, Quoin and the starter set have no package for Intel Macs.
 
 A build of `rust-v0.1.1`, or of a later commit before ix-cli#109, refuses this
 index with `invalid marketplace index`. Installs from your other catalogs then fail
