@@ -7,23 +7,23 @@
       "ix": {
         "module": "quoin",
         "published": {
-          "version": "0.54.0",
+          "version": "0.54.1",
           "release": {
             "artifacts": [
               {
                 "platform": "linux/aarch64",
-                "digest": "sha256:0c5df75553136ea7bb2acbc3a6522c34a27ad6ee0e2047a2d1d63e5ee3fd02a0",
-                "location": "quoin-0.54.0-linux-aarch64.tar"
+                "digest": "sha256:afdac510fc77f118098e5f3e3631ca0211f9db0a4240f2270805cb266e52d762",
+                "location": "packages/quoin/0.54.1/quoin-0.54.1-linux-aarch64.tar"
               },
               {
                 "platform": "linux/x86_64",
-                "digest": "sha256:e0ef6b83675c0bad651c2476849442f9191a4a98c35c7c4df4d207252356811a",
-                "location": "quoin-0.54.0-linux-x86_64.tar"
+                "digest": "sha256:1e2ce72ca51857599d7c85fe25e1ab2511d55b5fb6fbdbac30ab8539ae4a7915",
+                "location": "packages/quoin/0.54.1/quoin-0.54.1-linux-x86_64.tar"
               },
               {
                 "platform": "macos/aarch64",
-                "digest": "sha256:612f58421d32ef4f1ee7afde71437ec1d1a2d6588c31fb37612fa32e2c375027",
-                "location": "quoin-0.54.0-macos-aarch64.tar"
+                "digest": "sha256:cb2694a34a0b130b9b37e8d0d3a6e000d4f8a020cc36b7726beefe2bafb0ec7f",
+                "location": "packages/quoin/0.54.1/quoin-0.54.1-macos-aarch64.tar"
               }
             ],
             "dependencies": [
@@ -92,17 +92,17 @@
               {
                 "platform": "linux/aarch64",
                 "digest": "sha256:520ba472993618eae356e4abffceb10ef2eb0bce4983ab7144a3f7da7ea83e03",
-                "location": "quire-0.60.0-linux-aarch64.tar"
+                "location": "packages/quire/0.60.0/quire-0.60.0-linux-aarch64.tar"
               },
               {
                 "platform": "linux/x86_64",
                 "digest": "sha256:51b8121a78cbebbc4586ab1919a8e3ca9fb85bde86afe7d92f7dd4da19a68e2c",
-                "location": "quire-0.60.0-linux-x86_64.tar"
+                "location": "packages/quire/0.60.0/quire-0.60.0-linux-x86_64.tar"
               },
               {
                 "platform": "macos/aarch64",
                 "digest": "sha256:ac632d022e7982b575aed6d9cb2124a2847c3ec0404212d51615cf8d29ae1614",
-                "location": "quire-0.60.0-macos-aarch64.tar"
+                "location": "packages/quire/0.60.0/quire-0.60.0-macos-aarch64.tar"
               }
             ],
             "dependencies": [],
@@ -148,7 +148,39 @@
     {
       "name": "ix-flow",
       "ix": {
-        "module": "flow"
+        "module": "flow",
+        "published": {
+          "version": "0.1.0",
+          "release": {
+            "artifacts": [
+              {
+                "platform": "linux/aarch64",
+                "digest": "sha256:2e949073f082b0e7f3133eb0f008ab17f8270c6c3fc0f3f0ba66c1354af8b3b8",
+                "location": "packages/flow/0.1.0/flow-0.1.0-linux-aarch64.tar"
+              },
+              {
+                "platform": "linux/x86_64",
+                "digest": "sha256:651f59145b027eb9a9a0d46a0e991930e05466c843cde3900e2d8ba68971a8d7",
+                "location": "packages/flow/0.1.0/flow-0.1.0-linux-x86_64.tar"
+              },
+              {
+                "platform": "macos/aarch64",
+                "digest": "sha256:e7764e8eaf9b296b112e0f3bcc580c344ffbb66a6baf38b5f6de35d450b94d6b",
+                "location": "packages/flow/0.1.0/flow-0.1.0-macos-aarch64.tar"
+              }
+            ],
+            "dependencies": [],
+            "contributions": [
+              {
+                "key": {
+                  "kind": "command",
+                  "name": "flow"
+                },
+                "members": []
+              }
+            ]
+          }
+        }
       },
       "repo": "agent-ix/ix-flow",
       "visibility": "public",
