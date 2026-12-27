@@ -24,7 +24,7 @@ exact packages it names before merge. This applies to Agent IX and outside relea
 
 The reviewer is an Agent IX maintainer who did not write the change. The
 [review procedure](../../docs/reviewing-modules.md) gives the commands. The
-reviewer starts each one by hand. No workflow starts the check from a pull
+reviewer starts the check by hand. No workflow starts the check from a pull
 request, a merge or a commit.
 
 The reviewer shall refuse the change unless all of these are true:
@@ -53,6 +53,16 @@ Each fresh machine shall test one selected digest for its own platform and
 then be discarded. The reviewer shall collect passing results for every
 listed platform of every changed entry.
 
+One manual start of the [check workflow](../../.github/workflows/check-modules.yml)
+shall do the complete archive check for one commit. The check downloads each
+selected package from the release `v<version>` of the recorded repository. For
+an Agent IX entry this is its `repo`. For another publisher it is the
+`repository` in the `publishers` list on `main`, never one that the change
+proposes. After every package validates, the check lists one native test for each
+package, and the workflow starts a separate fresh machine for each test. The
+workflow uses the checker from `main` and the pinned `ix`, and gives the tested
+module no credential.
+
 Before merge, the reviewer records the name and date in `ix.published.review`
 of the entry, generates `ix-index.json` and commits both. `ix` reads only the
 index, so a release or withdrawal has no effect without it. A comment on the pull
@@ -79,6 +89,8 @@ the code is harmless, and `ix` does not confine a module.
 | FR-002-AC-7 | Adding or updating an entry in either list selects every package of that entry. An unchanged listing and an unpublished name select none. | Test |
 | FR-002-AC-8 | For both Agent IX and outside releases, a missing archive, a stale index or a mismatch of module, version, platform or contributions in any selected archive stops the check before any test starts. | Test |
 | FR-002-AC-9 | A fresh machine validates all selected packages and tests only the requested native digest. The check fails for a digest with no unique native match or a failed native case. | Test |
+| FR-002-AC-10 | With `--fetch`, each selected package comes from the release of the recorded repository. A publisher or repository that only the change names is refused before a download, and a downloaded package whose digest differs stops the check. | Test |
+| FR-002-AC-11 | A successful validation lists one native test with platform, digest and machine for each selected package, and none for an unchanged catalog. A failed validation lists none. | Test |
 
 ## Dependencies
 
