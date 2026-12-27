@@ -5,9 +5,8 @@ directory to an entry in the official catalog. It uses the publisher `acme`,
 which owns the public repository `github.com/acme/ix-modules`.
 
 The official catalog does not take entries of other publishers yet, because the
-terms for publishers are not published. The checks for claims, releases and
-withdrawals are ready. You can already build, test and share a module from
-[your own catalog](#share-it-from-your-own-catalog).
+[publisher terms](publisher-terms.md) are a draft. You can already build, test and
+share a module from [your own catalog](#share-it-from-your-own-catalog).
 
 You need `ix`, a GitHub account and Linux or macOS. No SDK is necessary.
 
@@ -217,8 +216,9 @@ The new repository must belong to the same GitHub account ID.
 
 ## List a release
 
-1. Create a GitHub release in the repository of your record and attach each
-   package.
+1. Create a GitHub release in the repository of your record. Its tag is `v` and
+   the version, such as `v0.1.0`. Attach each package and keep it there, because
+   `ix` downloads it from this release.
 2. Open a pull request that adds an entry to `modules` in `catalog.json`. Copy
    `release` from the entry in `dist/ix-index.json`:
 
@@ -249,6 +249,10 @@ The new repository must belong to the same GitHub account ID.
      }
    }
    ```
+
+   `location` is the file name of the package in the GitHub release. `ix` takes the
+   repository from your entry in `publishers` and refuses an entry that names
+   another one in `packages`.
 
    Change no other file and no other entry. The reviewer adds the review record
    and `ix-index.json`.
