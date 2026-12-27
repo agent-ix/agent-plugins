@@ -148,39 +148,7 @@
     {
       "name": "ix-flow",
       "ix": {
-        "module": "flow",
-        "published": {
-          "version": "0.1.0",
-          "release": {
-            "artifacts": [
-              {
-                "platform": "linux/aarch64",
-                "digest": "sha256:2e949073f082b0e7f3133eb0f008ab17f8270c6c3fc0f3f0ba66c1354af8b3b8",
-                "location": "packages/flow/0.1.0/flow-0.1.0-linux-aarch64.tar"
-              },
-              {
-                "platform": "linux/x86_64",
-                "digest": "sha256:651f59145b027eb9a9a0d46a0e991930e05466c843cde3900e2d8ba68971a8d7",
-                "location": "packages/flow/0.1.0/flow-0.1.0-linux-x86_64.tar"
-              },
-              {
-                "platform": "macos/aarch64",
-                "digest": "sha256:e7764e8eaf9b296b112e0f3bcc580c344ffbb66a6baf38b5f6de35d450b94d6b",
-                "location": "packages/flow/0.1.0/flow-0.1.0-macos-aarch64.tar"
-              }
-            ],
-            "dependencies": [],
-            "contributions": [
-              {
-                "key": {
-                  "kind": "command",
-                  "name": "flow"
-                },
-                "members": []
-              }
-            ]
-          }
-        }
+        "module": "flow"
       },
       "repo": "agent-ix/ix-flow",
       "visibility": "public",

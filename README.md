@@ -22,10 +22,9 @@ This repository holds two things from one source list, [catalog.json](catalog.js
   the root of this repository, its built-in `official` source (publisher
   `agent-ix`).
 
-The index lists the modules `agent-ix/flow`, `agent-ix/quire` and `agent-ix/quoin`.
-`ix install agent-ix/quoin` installs Quoin with the two others. `ix flow` runs the
-`ix-flow` program that you install separately. Set `IX_OFFICIAL_CATALOG=off` to
-leave the source out.
+The index lists the modules `agent-ix/quire` and `agent-ix/quoin`. Quoin needs
+`agent-ix/flow`, which is not published yet, so Quoin cannot be installed from
+this catalog. Set `IX_OFFICIAL_CATALOG=off` to leave the source out.
 
 To make a module of your own, follow the [publishing guide](docs/publishing-modules.md).
 
