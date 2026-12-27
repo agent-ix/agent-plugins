@@ -115,8 +115,35 @@ def changed_packages(previous, proposed):
             )
 
 
-def repositories(base, candidate):
-    """Name the GitHub repository whose releases supply each module.
+def package_source(entry, outside):
+    """Name the repository and release tag that supply the packages of one entry."""
+    listing = entry["ix"]
+    publisher = listing.get("publisher", "agent-ix")
+    module = f"{publisher}/{listing['module']}"
+    tag = f"v{listing['published']['version']}"
+    if publisher != "agent-ix":
+        if "packages" in entry:
+            raise ValueError(f"Only an Agent IX entry can name packages: {module}")
+        if publisher not in outside:
+            raise ValueError(f"No accepted repository for {module}")
+        return module, outside[publisher], tag
+    repository = entry.get("repo")
+    if "packages" in entry:
+        packages = entry["packages"]
+        if not isinstance(packages, dict) or set(packages) != {"repository", "tag"}:
+            raise ValueError(f"packages needs repository and tag only: {module}")
+        repository, tag = packages["repository"], packages["tag"]
+        if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9._+-]+", tag):
+            raise ValueError(f"Invalid release tag for {module}")
+    if not isinstance(repository, str) or not re.fullmatch(
+        r"agent-ix/[a-z][a-z0-9-]*", repository
+    ):
+        raise ValueError(f"Expected an Agent IX repository for {module}")
+    return module, repository, tag
+
+
+def package_sources(base, candidate):
+    """Name the release that supplies the packages of each published module.
 
     The candidate names repositories of agent-ix only. An outside publisher uses
     the repository that main already accepted for it.
@@ -129,34 +156,27 @@ def repositories(base, candidate):
     proposed = json.loads(regular_file(candidate, "catalog.json").read_bytes())
     found = {}
     for entry in [*proposed.get("plugins", []), *proposed.get("modules", [])]:
-        listing = entry.get("ix", {})
-        if "published" not in listing:
-            continue
-        publisher = listing.get("publisher", "agent-ix")
-        module = f"{publisher}/{listing['module']}"
-        repository = (
-            entry.get("repo") if publisher == "agent-ix" else outside.get(publisher)
-        )
-        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repository or ""):
-            raise ValueError(f"No accepted repository for {module}")
-        if publisher == "agent-ix" and not repository.startswith("agent-ix/"):
-            raise ValueError(f"Expected an Agent IX repository for {module}")
-        found[module] = repository
+        if "published" in entry.get("ix", {}):
+            module, repository, tag = package_source(entry, outside)
+            found[module] = (repository, tag)
     return found
 
 
-def download(repository, version, location, packages):
+def download(module, source, location, packages):
     """Read one public release asset. The caller verifies its digest."""
+    repository, tag = source
     name = location.rsplit("/", 1)[-1]
-    tag = urllib.parse.quote(f"v{version}", safe="")
     url = (
-        f"https://github.com/{repository}/releases/download/{tag}/"
-        f"{urllib.parse.quote(name)}"
+        f"https://github.com/{repository}/releases/download/"
+        f"{urllib.parse.quote(tag, safe='')}/{urllib.parse.quote(name)}"
     )
     target = packages / location
     target.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(url, timeout=120) as response:
-        content = response.read(MAX_PACKAGE + 1)
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            content = response.read(MAX_PACKAGE + 1)
+    except OSError as error:
+        raise ValueError(f"Cannot download {module} from {url}: {error}") from error
     if len(content) > MAX_PACKAGE:
         raise ValueError(f"Package exceeds {MAX_PACKAGE} bytes: {url}")
     target.write_bytes(content)
@@ -221,17 +241,13 @@ def review(ix, base, candidate, test_native, fetch=False, plan=None):
         if fetch and changed:
             supply = work / "packages"
             supply.mkdir()
-            sources = repositories(base, candidate)
+            sources = package_sources(base, candidate)
         for number, (artifact, expected) in enumerate(changed):
             archive = work / f"{number}.tar"
             if fetch:
                 regular_location(artifact["location"])
-                download(
-                    sources[expected["module"]],
-                    expected["version"],
-                    artifact["location"],
-                    supply,
-                )
+                module = expected["module"]
+                download(module, sources[module], artifact["location"], supply)
             stage(supply, artifact, archive)
             packages.append((archive, artifact, expected))
 

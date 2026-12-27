@@ -62,21 +62,34 @@ def publisher_record(name, root):
     if not path.is_file():
         raise ValueError(f"Publisher has no record: {path.name}")
     text = path.read_text()
-    rows = re.findall(r"(?m)^\| ([^|]+?) \| ([^|]+?) \|$", text)
-    record = {key: value for key, value in rows if key != "Field"}
-    if not text.startswith(f"# {name}\n") or tuple(record) != RECORD_FIELDS:
+    # Every line that a reader sees as a table row counts, also a repeated one.
+    header, rule, *rows = [
+        line for line in text.splitlines() if line.lstrip().startswith("|")
+    ] + [""] * 2
+    rows = [
+        re.fullmatch(r"\| ([^|\s][^|]*?) \| ([^|\s][^|]*?) \|", line)
+        for line in rows
+        if line
+    ]
+    if (
+        not text.startswith(f"# {name}\n")
+        or (header, rule) != ("| Field | Value |", "|---|---|")
+        or None in rows
+        or [row[1] for row in rows] != list(RECORD_FIELDS)
+    ):
         raise ValueError(f"Publisher record does not follow the template: {name}")
+    record = {row[1]: row[2] for row in rows}
     repository = record["Repository"]
     account = re.escape(record["GitHub account"])
     for key, pattern in {
         "Account ID": r"[1-9][0-9]*",
-        "Repository": rf"https://github\.com/{account}/[A-Za-z0-9._-]+",
+        "Repository": rf"https://github\.com/(?i:{account})/[A-Za-z0-9._-]+",
         "Claim": CLAIM,
         "Proof": rf"{re.escape(repository)}/blob/[0-9a-f]{{40}}/ix-publisher\.txt",
         "Accepted": r"[0-9]{4}-[0-9]{2}-[0-9]{2} by \S+",
         "State": r"active|left",
     }.items():
-        if not re.fullmatch(pattern, record[key], re.IGNORECASE):
+        if not re.fullmatch(pattern, record[key]):
             raise ValueError(f"Invalid {key} in the publisher record: {name}")
     return record
 
@@ -306,6 +319,8 @@ def main():
         for name, record in records.items():
             if record["State"] == "active":
                 verify_claim(name, record)
+            else:
+                print(f"Publisher left, claim not checked: {name}", flush=True)
         verify_remote(data)
 
 

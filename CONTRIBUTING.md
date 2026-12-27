@@ -66,6 +66,13 @@ these fields:
 | `ix.publisher` | Publisher of an entry that is not from `agent-ix`. `publishers` must list it. |
 | `ix.published.review` | `reviewer` and `date` (`YYYY-MM-DD`) of the review of this release. |
 
+An Agent IX entry whose packages are not in the release `v<version>` of its `repo`
+also needs `packages`, beside `ix` and not in it. Only the archive check reads it:
+
+```json
+"packages": { "repository": "agent-ix/ix-cli", "tag": "<tag of the release>" }
+```
+
 Raise `revision` with every change to a withdrawal, also when only its reason or
 replacement changes. An index that repeats a revision with different content is
 invalid. Keep every withdrawal in the list: to remove one does not lift it. Only

@@ -18,7 +18,8 @@ full commit ID of the pull request head:
 gh workflow run check-modules.yml --ref main -f commit=<full commit ID>
 ```
 
-It downloads each new or changed package from the release of its repository,
+It downloads each new or changed package from the release `v<version>` of its
+repository, or from the release in [`packages`](../CONTRIBUTING.md#ix-modules),
 validates all of them, and then tests each digest on its own fresh machine. The
 run fails if one package fails. Compare the commit ID in the run with the commit
 that you merge.

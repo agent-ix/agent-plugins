@@ -199,6 +199,8 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
    claim: https://github.com/agent-ix/agent-plugins/pull/<number>
    ```
 
+   Keep this file in place after the claim. The catalog check reads it again.
+
 3. Add the address of the pull request and the link to the file, at its full
    commit ID, to your record.
 

@@ -314,6 +314,34 @@ class TestModuleReview:
             gate.review(ix, base, candidate, None, fetch=True, plan=plan)
         assert not plan.exists()
 
+    @pytest.mark.trace("FR-002-AC-10", "FR-002-AC-11")
+    def test_fetches_from_the_release_that_the_entry_names(
+        self, ix, catalogs, tmp_path, monkeypatch
+    ):
+        """A module can be released by another repository under its own tag."""
+        base, candidate, listing = catalogs
+        listing["repo"] = "agent-ix/hello"
+        listing["packages"] = {"repository": "agent-ix/host", "tag": "hello-v0.1.0"}
+        generate(ix, candidate, listing)
+        release = tmp_path / "release"
+        release.mkdir()
+        for archive in candidate.glob("*.tar"):
+            archive.rename(release / archive.name)
+        requested = serve(monkeypatch, release)
+        plan = tmp_path / "plan.json"
+        gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        artifacts = listing["ix"]["published"]["release"]["artifacts"]
+        address = "https://github.com/agent-ix/host/releases/download/hello-v0.1.0/"
+        assert requested == [address + a["location"] for a in artifacts]
+        assert len(json.loads(plan.read_text())) == len(artifacts)
+
+        missing = artifacts[0]["location"]
+        (release / missing).unlink()
+        plan.unlink()
+        with pytest.raises(ValueError, match="agent-ix/hello from .*" + missing):
+            gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert not plan.exists()
+
     @pytest.mark.trace("FR-002-AC-11")
     def test_unchanged_catalog_plans_no_test(self, ix, catalogs, tmp_path):
         """A change without a new listing needs no machine."""
@@ -346,7 +374,11 @@ def test_only_an_accepted_repository_supplies_an_outside_package(tmp_path):
     entry = {
         "name": "hello",
         "repo": "attacker/hello",
-        "ix": {"module": "hello", "publisher": "acme", "published": {}},
+        "ix": {
+            "module": "hello",
+            "publisher": "acme",
+            "published": {"version": "0.1.0"},
+        },
     }
     proposed = {
         "modules": [entry],
@@ -357,19 +389,52 @@ def test_only_an_accepted_repository_supplies_an_outside_package(tmp_path):
     (candidate / "catalog.json").write_text(json.dumps(proposed))
     (base / "catalog.json").write_text('{"plugins": []}')
     with pytest.raises(ValueError, match="No accepted repository for acme/hello"):
-        gate.repositories(base, candidate)
+        gate.package_sources(base, candidate)
     accepted = {
         "publishers": [
             {"name": "acme", "repository": "https://github.com/acme/ix-modules"}
         ]
     }
     (base / "catalog.json").write_text(json.dumps(accepted))
-    assert gate.repositories(base, candidate) == {"acme/hello": "acme/ix-modules"}
+    assert gate.package_sources(base, candidate) == {
+        "acme/hello": ("acme/ix-modules", "v0.1.0")
+    }
 
-    del entry["ix"]["publisher"]
+    entry["packages"] = {"repository": "agent-ix/hello", "tag": "v0.1.0"}
+    (candidate / "catalog.json").write_text(json.dumps(proposed))
+    with pytest.raises(ValueError, match="Only an Agent IX entry"):
+        gate.package_sources(base, candidate)
+
+    del entry["ix"]["publisher"], entry["packages"]
     (candidate / "catalog.json").write_text(json.dumps(proposed))
     with pytest.raises(ValueError, match="Expected an Agent IX repository"):
-        gate.repositories(base, candidate)
+        gate.package_sources(base, candidate)
+
+
+@pytest.mark.trace("FR-002-AC-10")
+@pytest.mark.parametrize(
+    ("packages", "reason"),
+    [
+        ({"repository": "attacker/hello", "tag": "v1"}, "Expected an Agent IX"),
+        ({"repository": "agent-ix/../attacker", "tag": "v1"}, "Expected an Agent IX"),
+        ({"repository": "agent-ix/host", "tag": "../v1"}, "Invalid release tag"),
+        ({"repository": "agent-ix/host"}, "repository and tag only"),
+        (
+            {"repository": "agent-ix/host", "tag": "v1", "url": "x"},
+            "repository and tag only",
+        ),
+        ("agent-ix/host", "repository and tag only"),
+    ],
+)
+def test_invalid_package_source_is_refused(packages, reason):
+    """The alternative source stays inside Agent IX and has one exact form."""
+    entry = {
+        "repo": "agent-ix/hello",
+        "ix": {"module": "hello", "published": {"version": "0.1.0"}},
+        "packages": packages,
+    }
+    with pytest.raises(ValueError, match=reason):
+        gate.package_source(entry, {})
 
 
 @pytest.mark.trace("FR-002-AC-4", "FR-002-AC-10")
