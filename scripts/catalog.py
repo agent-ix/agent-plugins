@@ -244,8 +244,10 @@ def review_withdrawals(before, after, digests):
         listed = set().union(*digests.get(key, {}).values())
         if not listed or set(item["digests"]) != listed:
             raise ValueError(f"Name every listed digest of {name}: {sorted(listed)}")
-        if "replacement" in item and (key[0], item["replacement"]) not in digests:
-            raise ValueError(f"The replacement of {name} is not listed")
+        if "replacement" in item:
+            replacement = (key[0], item["replacement"])
+            if replacement == key or replacement not in digests:
+                raise ValueError(f"The replacement of {name} is not another listing")
     return {key for key, item in new.items() if item["status"] != "lifted"}
 
 
@@ -279,6 +281,8 @@ def review_change(candidate, base=ROOT):
         record = f"publishers/{publishers[0]}.md"
         only_changes(files, {record, *generated}, before, after, {"publishers"})
     withdrawn = review_withdrawals(before, after, digests)
+    if before.get("withdrawals", []) != after.get("withdrawals", []):
+        only_changes(files, generated, before, after, {"withdrawals"})
 
     old, new = listings(before), listings(after)
     changed = [
@@ -301,9 +305,12 @@ def review_change(candidate, base=ROOT):
                 raise ValueError(f"Change of another entry of {key}")
     for module in changed:
         entry = new.get(module)
+        outside = not module.startswith("agent-ix/")
         if entry is None or "published" not in entry["ix"]:
+            if outside:
+                raise ValueError(f"An outside entry keeps its release: {module}")
             continue
-        if not module.startswith("agent-ix/"):
+        if outside:
             review_release(module, entry, accepted)
         published = entry["ix"]["published"]
         release = (module, published["version"])

@@ -400,7 +400,18 @@ class ChangeTests(unittest.TestCase):
         (self.candidate / "README.md").write_text("changed")
         self.check("another file.*README.md", modules=[other, self.entry()])
 
-        self.merge(record=self.RECORD.replace("| active |", "| left |"))
+        self.merge({**self.data, "modules": [other, self.entry()]})
+        unlisted = self.entry()
+        del unlisted["ix"]["published"]
+        for modules in ([other], [other, unlisted]):
+            self.check("keeps its release", modules=modules)
+        # An Agent IX entry has no other owner, so its removal is no listing change.
+        self.check(modules=[self.entry()])
+
+        self.merge(
+            {**self.data, "modules": [other]},
+            self.RECORD.replace("| active |", "| left |"),
+        )
         self.check("No active publisher", modules=[other, self.entry()])
 
     @pytest.mark.trace("FR-002-AC-12")
@@ -466,10 +477,20 @@ class ChangeTests(unittest.TestCase):
             ("every listed digest", {"digests": [self.ONE, self.TWO]}),
             ("every listed digest", {"version": "9.0.0"}),
             ("first revision", {"revision": 2}),
-            ("not listed", {"replacement": "9.0.0"}),
+            ("not another listing", {"replacement": "9.0.0"}),
+            ("not another listing", {"replacement": "0.1.0"}),
         ]:
             with self.subTest(fields=fields):
                 self.check(reason, withdrawals=[self.withdrawal(**fields)])
+
+        extra = self.entry(module="other", publisher="agent-ix")
+        self.check(
+            "another list: modules",
+            withdrawals=[self.withdrawal()],
+            modules=[*self.data["modules"], extra],
+        )
+        (self.candidate / "evil.py").write_text("pass")
+        self.check("another file.*evil.py", withdrawals=[self.withdrawal()])
 
         self.merge({**self.data, "withdrawals": [self.withdrawal()]})
         self.check("Withdrawal removed", withdrawals=[])

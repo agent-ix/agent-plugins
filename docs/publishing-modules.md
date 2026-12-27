@@ -5,8 +5,8 @@ directory to an entry in the official catalog. It uses the publisher `acme`,
 which owns the public repository `github.com/acme/ix-modules`.
 
 The official catalog does not take entries of other publishers yet, because the
-terms for publishers are not published and `ix` does not download packages from
-the releases of another repository. The checks for claims, releases and
+terms for publishers are not published and the catalog does not yet tell `ix`
+which GitHub release has the packages of a publisher. The checks for claims, releases and
 withdrawals are ready. You can already build, test and share a module from
 [your own catalog](#share-it-from-your-own-catalog).
 

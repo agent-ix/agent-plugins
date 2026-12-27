@@ -50,8 +50,9 @@ python3 -I scripts/catalog.py --candidate /review/candidate
 
 The candidate is an export of the commit after you merged `main` into it. The
 check refuses a pull request that changes another entry, list or file, a publisher
-without an active record, a repository of another account, a removed record or
-withdrawal, a digest that differs from an accepted one, and a withdrawn version.
+without an active record, a repository of another account, a removed record,
+withdrawal or outside listing, a digest that differs from an accepted one, and a
+withdrawn version.
 The [check workflow](../.github/workflows/check-modules.yml) runs it first. The
 steps below explain each rule and what you still decide yourself.
 
