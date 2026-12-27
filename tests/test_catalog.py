@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -272,3 +273,226 @@ class PublisherRecordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangeTests(unittest.TestCase):
+    """A proposed catalog is compared with a real checkout of main."""
+
+    ACME = PublisherRecordTests.LISTED[0]
+    RECORD = PublisherRecordTests.RECORD
+    ONE, TWO = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.main = Path(directory.name) / "main"
+        self.candidate = Path(directory.name) / "candidate"
+        self.main.mkdir()
+        self.git("init", "--quiet")
+        (self.main / "publishers").mkdir()
+        (self.main / "README.md").write_text("main")
+        self.data = {"name": "agent-ix", "plugins": [], "modules": []}
+        self.data |= {"publishers": [], "withdrawals": []}
+        self.verified = []
+        patch = mock.patch.object(
+            catalog, "verify_claim", lambda name, record: self.verified.append(name)
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def git(self, *args):
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.test")
+        catalog.subprocess.run(
+            ["git", "-C", str(self.main), *identity, *args],
+            check=True,
+            capture_output=True,
+        )
+
+    def merge(self, data=None, record=None):
+        """Commit to main, then start the next candidate from that commit."""
+        self.data = copy.deepcopy(data or self.data)
+        (self.main / "catalog.json").write_text(json.dumps(self.data))
+        if record:
+            (self.main / "publishers/acme.md").write_text(record)
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "--message", "main")
+        shutil.rmtree(self.candidate, ignore_errors=True)
+        ignore = shutil.ignore_patterns(".git")
+        shutil.copytree(self.main, self.candidate, ignore=ignore)
+
+    def entry(self, digest=ONE, version="0.1.0", publisher="acme", module="hello"):
+        listing = {"module": module, "publisher": publisher}
+        if publisher == "agent-ix":
+            del listing["publisher"]
+        artifacts = [{"platform": "linux/x86_64", "digest": digest}]
+        listing["published"] = {
+            "version": version,
+            "release": {"artifacts": artifacts},
+            "review": {"reviewer": "octocat", "date": "2027-01-15"},
+        }
+        return {"name": module, "ix": listing}
+
+    def withdrawal(self, **fields):
+        item = {"module": "acme/hello", "version": "0.1.0", "digests": [self.ONE]}
+        return item | {"status": "advisory", "reason": "r", "revision": 1} | fields
+
+    def check(self, reason=None, record=None, **lists):
+        """Propose lists or a record. Expect success, or one reason to refuse."""
+        (self.candidate / "catalog.json").write_text(json.dumps(self.data | lists))
+        if record:
+            (self.candidate / "publishers/acme.md").write_text(record)
+        self.verified.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            if reason is None:
+                return catalog.review_change(self.candidate, self.main)
+            with self.assertRaisesRegex(ValueError, reason):
+                catalog.review_change(self.candidate, self.main)
+
+    @pytest.mark.trace("FR-001-AC-9")
+    def test_claim_changes_only_its_record_and_list(self):
+        self.merge()
+        self.check(publishers=[self.ACME], record=self.RECORD)
+        self.assertEqual(self.verified, ["acme"])
+        self.check(
+            "another list: modules",
+            publishers=[self.ACME],
+            modules=[{"name": "x"}],
+        )
+        (self.candidate / "scripts").mkdir()
+        (self.candidate / "scripts/catalog.py").write_text("pass")
+        self.check("another file.*scripts/catalog.py", publishers=[self.ACME])
+
+    @pytest.mark.trace("FR-001-AC-9")
+    def test_recorded_publisher_keeps_its_name_and_account(self):
+        self.merge({**self.data, "publishers": [self.ACME]}, self.RECORD)
+        self.check("another account", record=self.RECORD.replace("1234567", "7654321"))
+        moved = self.RECORD.replace("ix-modules", "tools")
+        address = {**self.ACME, "repository": "https://github.com/acme/tools"}
+        self.check("its own claim", publishers=[address], record=moved)
+        self.check(publishers=[address], record=moved.replace("/pull/7 ", "/pull/9 "))
+        self.assertEqual(self.verified, ["acme"])
+        left = self.RECORD.replace("| active |", "| left |")
+        self.check("state of a publisher alone", record=left.replace("/7 ", "/9 "))
+        self.check(record=left)
+        (self.candidate / "publishers/acme.md").unlink()
+        self.check("record removed", publishers=[])
+
+        self.merge(record=left)
+        self.check("Publisher left", record=left.replace("/pull/7 ", "/pull/9 "))
+
+    @pytest.mark.trace("FR-002-AC-12")
+    def test_outside_release_changes_only_its_entry(self):
+        other = self.entry(module="other", publisher="agent-ix")
+        self.merge(
+            {**self.data, "publishers": [self.ACME], "modules": [other]}, self.RECORD
+        )
+        (self.candidate / "ix-index.json").write_text("{}")
+        self.check(modules=[other, self.entry()])
+        self.assertEqual(self.verified, ["acme"])
+
+        self.check("one outside module", modules=[self.entry()])
+        extra = {"name": "bundle"}
+        self.check("another entry", modules=[other, extra, self.entry()])
+        unreviewed = self.entry()
+        del unreviewed["ix"]["published"]["review"]
+        self.check("No review record", modules=[other, unreviewed])
+        self.check("No active publisher", modules=[other, self.entry(publisher="zeta")])
+        (self.candidate / "README.md").write_text("changed")
+        self.check("another file.*README.md", modules=[other, self.entry()])
+
+        self.merge({**self.data, "modules": [other, self.entry()]})
+        unlisted = self.entry()
+        del unlisted["ix"]["published"]
+        for modules in ([other], [other, unlisted]):
+            self.check("keeps its release", modules=modules)
+        # An Agent IX entry has no other owner, so its removal is no listing change.
+        self.check(modules=[self.entry()])
+
+        self.merge(
+            {**self.data, "modules": [other]},
+            self.RECORD.replace("| active |", "| left |"),
+        )
+        self.check("No active publisher", modules=[other, self.entry()])
+
+    @pytest.mark.trace("FR-002-AC-12")
+    def test_outside_release_needs_the_present_owner(self):
+        self.merge({**self.data, "publishers": [self.ACME]}, self.RECORD)
+        with mock.patch.object(
+            catalog, "verify_claim", side_effect=ValueError("another account")
+        ):
+            self.check("another account", modules=[self.entry()])
+
+    @pytest.mark.trace("FR-002-AC-13")
+    def test_listed_digest_and_withdrawal_bind_every_release(self):
+        for publisher in ("acme", "agent-ix"):
+            with self.subTest(publisher=publisher):
+                old = self.entry(publisher=publisher)
+                new = self.entry(self.TWO, "0.2.0", publisher)
+                self.merge(
+                    {**self.data, "publishers": [self.ACME], "modules": [old]},
+                    self.RECORD,
+                )
+                # Main no longer lists 0.1.0, so only its history has the digest.
+                self.merge({**self.data, "modules": [new], "withdrawals": []})
+                self.check(modules=[old])
+                self.check(
+                    "Replaced a listed digest",
+                    modules=[self.entry(self.TWO, "0.1.0", publisher)],
+                )
+                module = f"{publisher}/hello"
+                for status in ("advisory", "blocked"):
+                    self.merge(
+                        {
+                            **self.data,
+                            "withdrawals": [
+                                self.withdrawal(module=module, status=status)
+                            ],
+                        }
+                    )
+                    self.check("Version is withdrawn", modules=[old])
+
+    @pytest.mark.trace("FR-002-AC-13")
+    def test_shallow_main_is_refused(self):
+        self.merge()
+        self.merge()
+        shallow = self.main.with_name("shallow")
+        catalog.subprocess.run(
+            ["git", "clone", "--quiet", "--depth=1", self.main.as_uri(), str(shallow)],
+            check=True,
+            capture_output=True,
+        )
+        self.main = shallow
+        self.check("complete history")
+
+    @pytest.mark.trace("FR-003-AC-6")
+    def test_withdrawal_names_every_listed_digest_and_raises_its_revision(self):
+        self.merge(
+            {**self.data, "publishers": [self.ACME], "modules": [self.entry()]},
+            self.RECORD,
+        )
+        self.merge({**self.data, "modules": [self.entry(self.TWO, "0.2.0")]})
+        self.check(withdrawals=[self.withdrawal(replacement="0.2.0")])
+        for reason, fields in [
+            ("every listed digest", {"digests": [self.TWO]}),
+            ("every listed digest", {"digests": [self.ONE, self.TWO]}),
+            ("every listed digest", {"version": "9.0.0"}),
+            ("first revision", {"revision": 2}),
+            ("not another listing", {"replacement": "9.0.0"}),
+            ("not another listing", {"replacement": "0.1.0"}),
+        ]:
+            with self.subTest(fields=fields):
+                self.check(reason, withdrawals=[self.withdrawal(**fields)])
+
+        extra = self.entry(module="other", publisher="agent-ix")
+        self.check(
+            "another list: modules",
+            withdrawals=[self.withdrawal()],
+            modules=[*self.data["modules"], extra],
+        )
+        (self.candidate / "evil.py").write_text("pass")
+        self.check("another file.*evil.py", withdrawals=[self.withdrawal()])
+
+        self.merge({**self.data, "withdrawals": [self.withdrawal()]})
+        self.check("Withdrawal removed", withdrawals=[])
+        self.check("Raise the revision", withdrawals=[self.withdrawal(status="lifted")])
+        self.check(withdrawals=[self.withdrawal(status="lifted", revision=2)])

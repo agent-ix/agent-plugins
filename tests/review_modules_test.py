@@ -342,6 +342,69 @@ class TestModuleReview:
             gate.review(ix, base, candidate, None, fetch=True, plan=plan)
         assert not plan.exists()
 
+    @pytest.mark.trace("FR-002-AC-14")
+    def test_accepted_outside_publisher_can_be_listed(
+        self, ix, catalogs, tmp_path, monkeypatch, capsys
+    ):
+        """A module of another publisher passes the whole archive check."""
+        base, candidate, listing = catalogs
+        shutil.rmtree(candidate)
+        candidate.mkdir()
+        module = tmp_path / "hello"
+        manifest = module / "ix-module.toml"
+        manifest.write_text(
+            manifest.read_text().replace("agent-ix/hello", "acme/hello")
+        )
+        gate.run_ix(
+            ix, tmp_path, "module", "package", module, "--output-dir", candidate
+        )
+        published = json.loads((candidate / "ix-index.json").read_bytes())["entries"][0]
+        listing["ix"] = {
+            "module": "hello",
+            "publisher": "acme",
+            "published": {
+                "version": published["version"],
+                "release": published["release"],
+                "review": {"reviewer": "octocat", "date": "2027-01-15"},
+            },
+        }
+        address = "https://github.com/acme/ix-modules"
+        publishers = [{"name": "acme", "repository": address}]
+        (base / "catalog.json").write_text(
+            json.dumps({"plugins": [], "publishers": publishers})
+        )
+        source = candidate / "catalog.json"
+        source.write_text(
+            json.dumps({"plugins": [], "modules": [listing], "publishers": publishers})
+        )
+        for catalog in (base, candidate):
+            gate.run_ix(
+                ix,
+                tmp_path,
+                "marketplace",
+                "index",
+                catalog / "catalog.json",
+                "--from-source-list",
+                "--output-dir",
+                catalog,
+            )
+        release = tmp_path / "release"
+        release.mkdir()
+        for archive in candidate.glob("*.tar"):
+            archive.rename(release / archive.name)
+        requested = serve(monkeypatch, release)
+        digest = native_digest(listing)
+        gate.review(ix, base, candidate, digest, fetch=True)
+        assert all(
+            url.startswith(f"{address}/releases/download/v0.1.0/") for url in requested
+        )
+        assert f"Tested acme/hello 0.1.0 {gate.native_platform()} {digest}" in (
+            capsys.readouterr().out
+        )
+        index = json.loads((candidate / "ix-index.json").read_bytes())
+        assert index["publishers"] == publishers
+        assert index["entries"][0]["publisher"] == "acme"
+
     @pytest.mark.trace("FR-002-AC-11")
     def test_unchanged_catalog_plans_no_test(self, ix, catalogs, tmp_path):
         """A change without a new listing needs no machine."""
