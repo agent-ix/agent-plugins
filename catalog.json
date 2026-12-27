@@ -292,6 +292,52 @@
       "ix": {
         "module": "starter"
       }
+    },
+    {
+      "name": "signet",
+      "group": "Engineering assurance",
+      "description": "Sign and verify exact approval statements.",
+      "repo": "agent-ix/signet",
+      "ix": {
+        "module": "signet",
+        "published": {
+          "version": "0.1.0",
+          "release": {
+            "artifacts": [
+              {
+                "platform": "linux/aarch64",
+                "digest": "sha256:005a084358b8cb81407725316c99b078dd6e4ea391e3197db929603cbb67e1e4",
+                "location": "signet-0.1.0-linux-aarch64.tar"
+              },
+              {
+                "platform": "linux/x86_64",
+                "digest": "sha256:6422ee798db980ca68948d8b19001ef2f4aa0ddfd632faadd044b6cf6746fb73",
+                "location": "signet-0.1.0-linux-x86_64.tar"
+              },
+              {
+                "platform": "macos/aarch64",
+                "digest": "sha256:f62137cdba118dadf48a9323ff70e4a6c3cb148396b15842080c9ce59613b020",
+                "location": "signet-0.1.0-macos-aarch64.tar"
+              },
+              {
+                "platform": "macos/x86_64",
+                "digest": "sha256:4e9403242966ea68f492721ed205896f73869bc333ee13b9d39c9d92ac572434",
+                "location": "signet-0.1.0-macos-x86_64.tar"
+              }
+            ],
+            "dependencies": [],
+            "contributions": [
+              {
+                "key": {
+                  "kind": "command",
+                  "name": "signet"
+                },
+                "members": []
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "publishers": [],
