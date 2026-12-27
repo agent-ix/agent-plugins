@@ -6,22 +6,40 @@ import hashlib
 import json
 import os
 import platform
+import re
 import stat
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IX_REVISION = "16d40919df6d1e56007f27124eece22a0ab00f2c"
+# Largest package that ix downloads.
+MAX_PACKAGE = 128 * 1024 * 1024
+# Fresh hosted machine for the native test of each platform.
+RUNNERS = {
+    "linux/x86_64": "ubuntu-24.04",
+    "linux/aarch64": "ubuntu-24.04-arm",
+    "macos/x86_64": "macos-15-intel",
+    "macos/aarch64": "macos-15",
+}
+
+
+def regular_location(location):
+    """Refuse a location that can leave the directory it is relative to."""
+    parts = location.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"Invalid package location: {location!r}")
+    return parts
 
 
 def regular_file(root, location):
     """Only read ordinary files below this checkout, including in subdirectories."""
     path = root
-    for part in location.split("/"):
-        if part in ("", ".", ".."):
-            raise ValueError(f"Invalid package location: {location!r}")
+    for part in regular_location(location):
         path = path / part
         if path.is_symlink():
             raise ValueError(f"Refusing symlink: {path}")
@@ -97,6 +115,73 @@ def changed_packages(previous, proposed):
             )
 
 
+def package_source(entry, outside):
+    """Name the repository and release tag that supply the packages of one entry."""
+    listing = entry["ix"]
+    publisher = listing.get("publisher", "agent-ix")
+    module = f"{publisher}/{listing['module']}"
+    tag = f"v{listing['published']['version']}"
+    if publisher != "agent-ix":
+        if "packages" in entry:
+            raise ValueError(f"Only an Agent IX entry can name packages: {module}")
+        if publisher not in outside:
+            raise ValueError(f"No accepted repository for {module}")
+        return module, outside[publisher], tag
+    repository = entry.get("repo")
+    if "packages" in entry:
+        packages = entry["packages"]
+        if not isinstance(packages, dict) or set(packages) != {"repository", "tag"}:
+            raise ValueError(f"packages needs repository and tag only: {module}")
+        repository, tag = packages["repository"], packages["tag"]
+        if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9._+-]+", tag):
+            raise ValueError(f"Invalid release tag for {module}")
+    if not isinstance(repository, str) or not re.fullmatch(
+        r"agent-ix/[a-z][a-z0-9-]*", repository
+    ):
+        raise ValueError(f"Expected an Agent IX repository for {module}")
+    return module, repository, tag
+
+
+def package_sources(base, candidate):
+    """Name the release that supplies the packages of each published module.
+
+    The candidate names repositories of agent-ix only. An outside publisher uses
+    the repository that main already accepted for it.
+    """
+    accepted = json.loads(regular_file(base, "catalog.json").read_bytes())
+    outside = {
+        item["name"]: item["repository"].removeprefix("https://github.com/")
+        for item in accepted.get("publishers", [])
+    }
+    proposed = json.loads(regular_file(candidate, "catalog.json").read_bytes())
+    found = {}
+    for entry in [*proposed.get("plugins", []), *proposed.get("modules", [])]:
+        if "published" in entry.get("ix", {}):
+            module, repository, tag = package_source(entry, outside)
+            found[module] = (repository, tag)
+    return found
+
+
+def download(module, source, location, packages):
+    """Read one public release asset. The caller verifies its digest."""
+    repository, tag = source
+    name = location.rsplit("/", 1)[-1]
+    url = (
+        f"https://github.com/{repository}/releases/download/"
+        f"{urllib.parse.quote(tag, safe='')}/{urllib.parse.quote(name)}"
+    )
+    target = packages / location
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            content = response.read(MAX_PACKAGE + 1)
+    except OSError as error:
+        raise ValueError(f"Cannot download {module} from {url}: {error}") from error
+    if len(content) > MAX_PACKAGE:
+        raise ValueError(f"Package exceeds {MAX_PACKAGE} bytes: {url}")
+    target.write_bytes(content)
+
+
 def stage(root, artifact, archive):
     location = artifact["location"]
     source = regular_file(root, location)
@@ -109,13 +194,31 @@ def stage(root, artifact, archive):
         raise ValueError(f"Digest mismatch: {artifact['location']!r}")
 
 
+def native_tests(packages):
+    """List one fresh machine for each package that needs a native test."""
+    tests = []
+    for _, artifact, expected in packages:
+        runner = RUNNERS.get(expected["platform"])
+        if runner is None:
+            raise ValueError(f"No machine tests {expected['platform']}")
+        tests.append(
+            {
+                "module": expected["module"],
+                "platform": expected["platform"],
+                "digest": artifact["digest"],
+                "runner": runner,
+            }
+        )
+    return tests
+
+
 def native_platform():
     system = {"darwin": "macos"}.get(sys.platform, sys.platform)
     machine = platform.machine()
     return f"{system}/{'aarch64' if machine == 'arm64' else machine}"
 
 
-def review(ix, base, candidate, test_native):
+def review(ix, base, candidate, test_native, fetch=False, plan=None):
     if candidate.samefile(base) or ix.is_relative_to(candidate):
         raise ValueError("Keep the candidate separate from the trusted checkout and ix")
     with tempfile.TemporaryDirectory(prefix="ix-review-") as scratch:
@@ -133,14 +236,24 @@ def review(ix, base, candidate, test_native):
 
         # Snapshot and check the complete delta before letting any package run.
         packages = []
-        for number, (artifact, expected) in enumerate(
-            changed_packages(previous, entries)
-        ):
+        changed = list(changed_packages(previous, entries))
+        supply = candidate
+        if fetch and changed:
+            supply = work / "packages"
+            supply.mkdir()
+            sources = package_sources(base, candidate)
+        for number, (artifact, expected) in enumerate(changed):
             archive = work / f"{number}.tar"
-            stage(candidate, artifact, archive)
+            if fetch:
+                regular_location(artifact["location"])
+                module = expected["module"]
+                download(module, sources[module], artifact["location"], supply)
+            stage(supply, artifact, archive)
             packages.append((archive, artifact, expected))
 
         if not packages and test_native is None:
+            if plan is not None:
+                plan.write_text("[]")
             print("No new or changed published modules.")
             return
 
@@ -173,6 +286,8 @@ def review(ix, base, candidate, test_native):
                 flush=True,
             )
 
+        if plan is not None:
+            plan.write_text(json.dumps(native_tests(packages)))
         if test_native is None:
             print("Validation only. Native tests required for every listed platform.")
             return
@@ -210,6 +325,17 @@ def main():
         metavar="SHA256_DIGEST",
         help="Run one exact native package on a fresh, credential-free disposable host",
     )
+    parser.add_argument(
+        "--fetch",
+        action="store_true",
+        help="Download each changed package from the release of its recorded repository",
+    )
+    parser.add_argument(
+        "--plan",
+        type=Path,
+        metavar="FILE",
+        help="Write the native tests that the change needs as JSON",
+    )
     args = parser.parse_args()
     try:
         review(
@@ -217,6 +343,8 @@ def main():
             ROOT,
             args.candidate.resolve(strict=True),
             args.test_native,
+            args.fetch,
+            args.plan,
         )
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Module review failed: {error}\n")

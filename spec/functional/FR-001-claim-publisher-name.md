@@ -42,9 +42,22 @@ A GitHub login can pass to another person. The record therefore has the numeric
 ID of the account, which does not. A repository whose owner has another ID is
 not the repository of the publisher.
 
+The catalog check shall compare the `publishers` list with the records, one for
+one, and refuse a record that does not follow the template exactly, also when a
+field is repeated or `State` is written in another way. Before a merge, the
+remote check shall also compare each active record with the public repository:
+its owner ID, and the proof both at the recorded commit and on the default
+branch. A commit ID alone is not proof, because GitHub also shows the commits of
+a fork under the address of the original repository. The publisher therefore
+keeps `ix-publisher.txt` in place.
+
 The catalog shall keep each record. If a publisher leaves, then the state in its
 record becomes `left` and the name stays claimed. Its releases stay listed. Only
 an Agent IX maintainer changes the state.
+
+One check compares the proposed files with `main` and applies the rules of this
+requirement that need no judgment. A maintainer still decides whether a name
+misleads users.
 
 ### Change of repository
 
@@ -72,6 +85,9 @@ The state alone does not stop an installation, because `ix` does not read it.
 | FR-001-AC-4 | No change deletes a record or gives it to another account ID. | Inspection |
 | FR-001-AC-5 | A change of repository is refused when the proof is absent from the new repository, names the first claim, or is in a repository of an account ID other than the one in the record on `main`. | Demonstration |
 | FR-001-AC-6 | After a removal, the state is `left` and each release of the publisher that the catalog ever listed has an `advisory` or `blocked` withdrawal. | Inspection |
+| FR-001-AC-7 | The catalog check refuses a listed publisher without a record, a record without a listed publisher, a different repository, a missing, repeated or malformed field, a `State` other than exactly `active` or `left`, and a duplicate name. | Test |
+| FR-001-AC-8 | The remote check refuses an active record when the repository has another owner ID or when the proof at the recorded commit or on the default branch is not exactly the two lines of this claim. | Test |
+| FR-001-AC-9 | The change check compares a claim or a change of repository with `main`. It refuses a deleted record, another account ID, a changed repository with the first claim, a change to a record in state `left` other than its state, and any other file or list in the same change. | Test |
 
 ## Dependencies
 

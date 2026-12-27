@@ -4,10 +4,11 @@ An ix module adds commands to `ix`. This guide takes a module from an empty
 directory to an entry in the official catalog. It uses the publisher `acme`,
 which owns the public repository `github.com/acme/ix-modules`.
 
-The official catalog does not take entries of other publishers yet. `ix` must
-first show who published and reviewed a module and act on withdrawals, the
-catalog needs a place for the packages, and the terms for publishers are not
-published. You can already build, test and share a module from
+The official catalog does not take entries of other publishers yet, because the
+terms for publishers are not published and the catalog does not yet tell `ix`
+which GitHub release has the packages of a publisher. The checks for claims,
+releases and withdrawals are ready. You can already build, test and share a
+module from
 [your own catalog](#share-it-from-your-own-catalog).
 
 You need `ix`, a GitHub account and Linux or macOS. No SDK is necessary.
@@ -198,6 +199,8 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
    publisher: acme
    claim: https://github.com/agent-ix/agent-plugins/pull/<number>
    ```
+
+   Keep this file in place after the claim. The catalog check reads it again.
 
 3. Add the address of the pull request and the link to the file, at its full
    commit ID, to your record.

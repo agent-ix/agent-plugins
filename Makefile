@@ -1,9 +1,13 @@
 RUFF ?= ruff
+IX ?= ix
 
-.PHONY: generate lint check test verify smoke
+.PHONY: generate index lint check test verify smoke
 
 generate:
 	python3 scripts/catalog.py
+
+index:
+	$(IX) marketplace index catalog.json --output-dir . --from-source-list
 
 lint:
 	$(RUFF) check scripts tests

@@ -2,6 +2,7 @@
 
 import copy
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -275,3 +276,242 @@ class TestModuleReview:
         with pytest.raises(subprocess.CalledProcessError) as error:
             gate.review(ix, base, candidate, native_digest(listing))
         assert error.value.cmd[1:3] == ["module", "test"]
+
+    @pytest.mark.trace("FR-002-AC-10", "FR-002-AC-11")
+    def test_fetches_release_packages_and_plans_each_native_test(
+        self, ix, catalogs, tmp_path, monkeypatch
+    ):
+        """One start reads the exact release assets and lists a machine for each."""
+        base, candidate, listing = catalogs
+        listing["repo"] = "agent-ix/hello"
+        generate(ix, candidate, listing)
+        release = tmp_path / "release"
+        release.mkdir()
+        for archive in candidate.glob("*.tar"):
+            archive.rename(release / archive.name)
+        requested = serve(monkeypatch, release)
+        plan = tmp_path / "plan.json"
+        gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        artifacts = listing["ix"]["published"]["release"]["artifacts"]
+        assert requested == [
+            f"https://github.com/agent-ix/hello/releases/download/v0.1.0/{a['location']}"
+            for a in artifacts
+        ]
+        assert json.loads(plan.read_text()) == [
+            {
+                "module": "agent-ix/hello",
+                "platform": a["platform"],
+                "digest": a["digest"],
+                "runner": gate.RUNNERS[a["platform"]],
+            }
+            for a in artifacts
+        ]
+        assert list(candidate.glob("*.tar")) == []
+
+        (release / artifacts[-1]["location"]).write_bytes(b"replaced")
+        plan.unlink()
+        with pytest.raises(ValueError, match="Digest mismatch"):
+            gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert not plan.exists()
+
+    @pytest.mark.trace("FR-002-AC-10", "FR-002-AC-11")
+    def test_fetches_from_the_release_that_the_entry_names(
+        self, ix, catalogs, tmp_path, monkeypatch
+    ):
+        """A module can be released by another repository under its own tag."""
+        base, candidate, listing = catalogs
+        listing["repo"] = "agent-ix/hello"
+        listing["packages"] = {"repository": "agent-ix/host", "tag": "hello-v0.1.0"}
+        generate(ix, candidate, listing)
+        release = tmp_path / "release"
+        release.mkdir()
+        for archive in candidate.glob("*.tar"):
+            archive.rename(release / archive.name)
+        requested = serve(monkeypatch, release)
+        plan = tmp_path / "plan.json"
+        gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        artifacts = listing["ix"]["published"]["release"]["artifacts"]
+        address = "https://github.com/agent-ix/host/releases/download/hello-v0.1.0/"
+        assert requested == [address + a["location"] for a in artifacts]
+        assert len(json.loads(plan.read_text())) == len(artifacts)
+
+        missing = artifacts[0]["location"]
+        (release / missing).unlink()
+        plan.unlink()
+        with pytest.raises(ValueError, match="agent-ix/hello from .*" + missing):
+            gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert not plan.exists()
+
+    @pytest.mark.trace("FR-002-AC-14")
+    def test_accepted_outside_publisher_can_be_listed(
+        self, ix, catalogs, tmp_path, monkeypatch, capsys
+    ):
+        """A module of another publisher passes the whole archive check."""
+        base, candidate, listing = catalogs
+        shutil.rmtree(candidate)
+        candidate.mkdir()
+        module = tmp_path / "hello"
+        manifest = module / "ix-module.toml"
+        manifest.write_text(
+            manifest.read_text().replace("agent-ix/hello", "acme/hello")
+        )
+        gate.run_ix(
+            ix, tmp_path, "module", "package", module, "--output-dir", candidate
+        )
+        published = json.loads((candidate / "ix-index.json").read_bytes())["entries"][0]
+        listing["ix"] = {
+            "module": "hello",
+            "publisher": "acme",
+            "published": {
+                "version": published["version"],
+                "release": published["release"],
+                "review": {"reviewer": "octocat", "date": "2027-01-15"},
+            },
+        }
+        address = "https://github.com/acme/ix-modules"
+        publishers = [{"name": "acme", "repository": address}]
+        (base / "catalog.json").write_text(
+            json.dumps({"plugins": [], "publishers": publishers})
+        )
+        source = candidate / "catalog.json"
+        source.write_text(
+            json.dumps({"plugins": [], "modules": [listing], "publishers": publishers})
+        )
+        for catalog in (base, candidate):
+            gate.run_ix(
+                ix,
+                tmp_path,
+                "marketplace",
+                "index",
+                catalog / "catalog.json",
+                "--from-source-list",
+                "--output-dir",
+                catalog,
+            )
+        release = tmp_path / "release"
+        release.mkdir()
+        for archive in candidate.glob("*.tar"):
+            archive.rename(release / archive.name)
+        requested = serve(monkeypatch, release)
+        digest = native_digest(listing)
+        gate.review(ix, base, candidate, digest, fetch=True)
+        assert all(
+            url.startswith(f"{address}/releases/download/v0.1.0/") for url in requested
+        )
+        assert f"Tested acme/hello 0.1.0 {gate.native_platform()} {digest}" in (
+            capsys.readouterr().out
+        )
+        index = json.loads((candidate / "ix-index.json").read_bytes())
+        assert index["publishers"] == publishers
+        assert index["entries"][0]["publisher"] == "acme"
+
+    @pytest.mark.trace("FR-002-AC-11")
+    def test_unchanged_catalog_plans_no_test(self, ix, catalogs, tmp_path):
+        """A change without a new listing needs no machine."""
+        base, candidate, listing = catalogs
+        generate(ix, candidate, listing)
+        shutil.copyfile(candidate / "catalog.json", base / "catalog.json")
+        plan = tmp_path / "plan.json"
+        gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert json.loads(plan.read_text()) == []
+
+
+def serve(monkeypatch, release):
+    """Answer release downloads from a directory and record each address."""
+    requested = []
+
+    def urlopen(url, timeout):
+        requested.append(url)
+        return io.BytesIO((release / url.rsplit("/", 1)[-1]).read_bytes())
+
+    monkeypatch.setattr(gate.urllib.request, "urlopen", urlopen)
+    return requested
+
+
+@pytest.mark.trace("FR-002-AC-10")
+def test_only_an_accepted_repository_supplies_an_outside_package(tmp_path):
+    """A pull request cannot name the repository that its own packages come from."""
+    base, candidate = tmp_path / "base", tmp_path / "candidate"
+    base.mkdir()
+    candidate.mkdir()
+    entry = {
+        "name": "hello",
+        "repo": "attacker/hello",
+        "ix": {
+            "module": "hello",
+            "publisher": "acme",
+            "published": {"version": "0.1.0"},
+        },
+    }
+    proposed = {
+        "modules": [entry],
+        "publishers": [
+            {"name": "acme", "repository": "https://github.com/attacker/hello"}
+        ],
+    }
+    (candidate / "catalog.json").write_text(json.dumps(proposed))
+    (base / "catalog.json").write_text('{"plugins": []}')
+    with pytest.raises(ValueError, match="No accepted repository for acme/hello"):
+        gate.package_sources(base, candidate)
+    accepted = {
+        "publishers": [
+            {"name": "acme", "repository": "https://github.com/acme/ix-modules"}
+        ]
+    }
+    (base / "catalog.json").write_text(json.dumps(accepted))
+    assert gate.package_sources(base, candidate) == {
+        "acme/hello": ("acme/ix-modules", "v0.1.0")
+    }
+
+    entry["packages"] = {"repository": "agent-ix/hello", "tag": "v0.1.0"}
+    (candidate / "catalog.json").write_text(json.dumps(proposed))
+    with pytest.raises(ValueError, match="Only an Agent IX entry"):
+        gate.package_sources(base, candidate)
+
+    del entry["ix"]["publisher"], entry["packages"]
+    (candidate / "catalog.json").write_text(json.dumps(proposed))
+    with pytest.raises(ValueError, match="Expected an Agent IX repository"):
+        gate.package_sources(base, candidate)
+
+
+@pytest.mark.trace("FR-002-AC-10")
+@pytest.mark.parametrize(
+    ("packages", "reason"),
+    [
+        ({"repository": "attacker/hello", "tag": "v1"}, "Expected an Agent IX"),
+        ({"repository": "agent-ix/../attacker", "tag": "v1"}, "Expected an Agent IX"),
+        ({"repository": "agent-ix/host", "tag": "../v1"}, "Invalid release tag"),
+        ({"repository": "agent-ix/host"}, "repository and tag only"),
+        (
+            {"repository": "agent-ix/host", "tag": "v1", "url": "x"},
+            "repository and tag only",
+        ),
+        ("agent-ix/host", "repository and tag only"),
+    ],
+)
+def test_invalid_package_source_is_refused(packages, reason):
+    """The alternative source stays inside Agent IX and has one exact form."""
+    entry = {
+        "repo": "agent-ix/hello",
+        "ix": {"module": "hello", "published": {"version": "0.1.0"}},
+        "packages": packages,
+    }
+    with pytest.raises(ValueError, match=reason):
+        gate.package_source(entry, {})
+
+
+@pytest.mark.trace("FR-002-AC-4", "FR-002-AC-10")
+def test_workflows_start_by_hand_and_pin_the_trusted_host():
+    """No event of a pull request, merge, commit or clock starts a workflow."""
+    for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+        lines = workflow.read_text().splitlines()
+        start = lines.index("on:") + 1
+        block = []
+        for line in lines[start:]:
+            if line and not line.startswith(" "):
+                break
+            block.append(line)
+        events = [line for line in block if line.startswith("  ") and line[2] != " "]
+        assert events == ["  workflow_dispatch:"], workflow.name
+    check = (ROOT / ".github/workflows/check-modules.yml").read_text()
+    assert f"IX_REVISION: {gate.IX_REVISION}" in check

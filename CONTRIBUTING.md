@@ -50,8 +50,11 @@ platforms and digests, dependencies and contributions) for archives that exist.
 Never invent a digest and never edit `ix-index.json` by hand. Generate it:
 
 ```bash
-ix marketplace index catalog.json --output-dir . --from-source-list
+make index
 ```
+
+This runs `ix marketplace index catalog.json --output-dir . --from-source-list`.
+Set `IX` to use an `ix` that is not on your `PATH`.
 
 Released `ix` versions refuse an index with a field they do not know, so use only
 these fields:
@@ -63,6 +66,13 @@ these fields:
 | `ix.publisher` | Publisher of an entry that is not from `agent-ix`. `publishers` must list it. |
 | `ix.published.review` | `reviewer` and `date` (`YYYY-MM-DD`) of the review of this release. |
 
+An Agent IX entry whose packages are not in the release `v<version>` of its `repo`
+also needs `packages`, beside `ix` and not in it. Only the archive check reads it:
+
+```json
+"packages": { "repository": "agent-ix/ix-cli", "tag": "<tag of the release>" }
+```
+
 Raise `revision` with every change to a withdrawal, also when only its reason or
 replacement changes. An index that repeats a revision with different content is
 invalid. Keep every withdrawal in the list: to remove one does not lift it. Only
@@ -73,8 +83,8 @@ The index format also has `assignments`. This catalog cannot use it, and the
 generator refuses it.
 
 Before merging any new or changed published entry, run the
-[local archive check](docs/check-module-archives.md)
-from a trusted checkout of `main` on each listed platform. The check uses a
+[archive check](docs/check-module-archives.md)
+on each listed platform. A maintainer starts it by hand. The check uses a
 pinned Rust `ix` to compare both source lists, validate the named archives and
 run each digest's native cases on a fresh machine. Follow the
 [review procedure](docs/reviewing-modules.md) for a claim, a release or a
