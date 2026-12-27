@@ -102,6 +102,9 @@ has the steps for the publisher.
 `agent-ix/starter`. It names the commands of Flow, Quire and Quoin. The
 `dependencies` of its entry in `catalog.json` pin their exact versions (`=0.4.1`).
 Any other pins need a new version of the set, also when the manifest stays the same.
+The catalog lists one version of each module, so a pull request that lists a new Flow,
+Quire or Quoin also releases a new starter set. `make check` refuses an exact pin of a
+version that the catalog does not list.
 
 1. Raise `version` in the manifest and package it for each of its platforms:
 
