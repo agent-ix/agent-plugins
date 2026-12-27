@@ -16,9 +16,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IX_REVISION = "2b29c0488e974e575bb0ba88a86cc1879d44741f"
+IX_REVISION = "8b4d0e50ab831313586e862d1eb6ebfad6667d3e"
 # Largest package that ix downloads.
-MAX_PACKAGE = 128 * 1024 * 1024
+MAX_PACKAGE = 512 * 1024 * 1024
 # Fresh hosted machine for the native test of each platform.
 RUNNERS = {
     "linux/x86_64": "ubuntu-24.04",
