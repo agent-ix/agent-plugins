@@ -55,6 +55,10 @@ The catalog shall keep each record. If a publisher leaves, then the state in its
 record becomes `left` and the name stays claimed. Its releases stay listed. Only
 an Agent IX maintainer changes the state.
 
+One check compares the proposed files with `main` and applies the rules of this
+requirement that need no judgment. A maintainer still decides whether a name
+misleads users.
+
 ### Change of repository
 
 A publisher that renames or moves its repository opens a pull request that
@@ -83,6 +87,7 @@ The state alone does not stop an installation, because `ix` does not read it.
 | FR-001-AC-6 | After a removal, the state is `left` and each release of the publisher that the catalog ever listed has an `advisory` or `blocked` withdrawal. | Inspection |
 | FR-001-AC-7 | The catalog check refuses a listed publisher without a record, a record without a listed publisher, a different repository, a missing, repeated or malformed field, a `State` other than exactly `active` or `left`, and a duplicate name. | Test |
 | FR-001-AC-8 | The remote check refuses an active record when the repository has another owner ID or when the proof at the recorded commit or on the default branch is not exactly the two lines of this claim. | Test |
+| FR-001-AC-9 | The change check compares a claim or a change of repository with `main`. It refuses a deleted record, another account ID, a changed repository with the first claim, a change to a record in state `left` other than its state, and any other file or list in the same change. | Test |
 
 ## Dependencies
 

@@ -38,7 +38,7 @@ gives the steps. `ix` defines the
 
 A withdrawal names every digest that the catalog ever listed for the version, on
 all platforms. The digests come from the history of `catalog.json`, because an
-entry has only its newest version and no program compares them. Its
+entry has only its newest version. The change check compares them. Its
 first `revision` is 1, and each later change to it raises the number. The
 catalog shall keep each withdrawal. If a fixed version exists, then the
 withdrawal names it as `replacement`, after that version passed its own
@@ -60,6 +60,7 @@ first and ask for the review after the merge.
 | FR-003-AC-3 | A source list with an `advisory`, a `blocked` and a `lifted` withdrawal of an outside publisher gives a valid index that carries them. | Demonstration |
 | FR-003-AC-4 | A withdrawal request from an account that is neither a maintainer nor the publisher of the module is not merged as a request of the publisher. A request of a publisher to change or lift a withdrawal of a maintainer is refused. | Demonstration |
 | FR-003-AC-5 | A merged withdrawal is in `ix-index.json` of the same commit. | Inspection |
+| FR-003-AC-6 | The change check refuses a removed withdrawal, a change without a higher `revision`, a first `revision` other than 1, digests that are not exactly those that `main` ever listed for the version, and a `replacement` that `main` does not list. | Test |
 
 ## Dependencies
 
