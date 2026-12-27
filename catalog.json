@@ -143,7 +143,47 @@
       "skills": [
         "assurance-onboarding"
       ],
-      "release": "plugin-v0.20.0"
+      "release": "plugin-v0.20.0",
+      "ix": {
+        "module": "assurance",
+        "published": {
+          "version": "0.22.0",
+          "release": {
+            "artifacts": [
+              {
+                "platform": "linux/aarch64",
+                "digest": "sha256:25687d2ca30fe562a761a5cc3457a69fa9ea504ad62411497492c49fb968a52f",
+                "location": "assurance-0.22.0-linux-aarch64.tar"
+              },
+              {
+                "platform": "linux/x86_64",
+                "digest": "sha256:5ba3f7ef44e58805768d5cf0bebabbd40059370adbbd6d1e431e6bc6cb439d65",
+                "location": "assurance-0.22.0-linux-x86_64.tar"
+              },
+              {
+                "platform": "macos/aarch64",
+                "digest": "sha256:d6e002c8d5c6a43961375c84bb6fbd46f675479d0526adebff85d4568c0fe8a2",
+                "location": "assurance-0.22.0-macos-aarch64.tar"
+              },
+              {
+                "platform": "macos/x86_64",
+                "digest": "sha256:50ec58eb852d8bff6d7945abccd705d210268aa9560286adb76f905d555d0270",
+                "location": "assurance-0.22.0-macos-x86_64.tar"
+              }
+            ],
+            "dependencies": [],
+            "contributions": [
+              {
+                "key": {
+                  "kind": "command",
+                  "name": "assurance"
+                },
+                "members": []
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "ix-flow",
