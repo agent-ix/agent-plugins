@@ -48,8 +48,8 @@ The bytes behind a version never change. A publisher fixes a release with a new
 version.
 
 A second maintainer reviews the change and compares the digests with that history.
-The change contains the generated index and no change to another list or file. For `blocked`, a maintainer can merge
-first and ask for the review after the merge.
+The change contains the generated index and no change to another list or file. For
+`blocked`, a maintainer can merge first and ask for the review after the merge.
 
 ## Acceptance Criteria
 
