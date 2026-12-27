@@ -24,6 +24,11 @@ A claim is one pull request. It adds a record, `publishers/<name>.md`, and an
 entry with `name` and `repository` in the `publishers` list of `catalog.json`.
 The [record template](../../publishers/README.md) has every field.
 
+The generated index carries the `publishers` list. A maintainer therefore
+generates `ix-index.json` and commits it with a claim or a change of repository.
+The archive check shall refuse a commit whose index does not have the proposed
+list, also when the commit changes no module.
+
 The name follows the [claim rules of the module contract](ix://agent-ix/ix-module/FR-003).
 Agent IX names, their look-alikes and every name with a record are refused.
 
@@ -88,6 +93,7 @@ The state alone does not stop an installation, because `ix` does not read it.
 | FR-001-AC-7 | The catalog check refuses a listed publisher without a record, a record without a listed publisher, a different repository, a missing, repeated or malformed field, a `State` other than exactly `active` or `left`, and a duplicate name. | Test |
 | FR-001-AC-8 | The remote check refuses an active record when the repository has another owner ID or when the proof at the recorded commit or on the default branch is not exactly the two lines of this claim. | Test |
 | FR-001-AC-9 | The change check compares a claim or a change of repository with `main`. It refuses a deleted record, another account ID, a changed repository with the first claim, a change to a record in state `left` other than its state, and any other file or list in the same change. | Test |
+| FR-001-AC-10 | For a claim that changes no module, the archive check accepts the commit with the generated index and selects no package. It refuses the commit with the index of `main`. | Test |
 
 ## Dependencies
 
