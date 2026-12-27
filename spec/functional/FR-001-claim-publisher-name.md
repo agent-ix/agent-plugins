@@ -43,7 +43,8 @@ ID of the account, which does not. A repository whose owner has another ID is
 not the repository of the publisher.
 
 The catalog check shall compare the `publishers` list with the records, one for
-one, and refuse a record that does not follow the template. Before a merge, the
+one, and refuse a record that does not follow the template exactly, also when a
+field is repeated or `State` is written in another way. Before a merge, the
 remote check shall also compare each active record with the public repository:
 its owner ID, and the proof both at the recorded commit and on the default
 branch. A commit ID alone is not proof, because GitHub also shows the commits of
@@ -80,7 +81,7 @@ The state alone does not stop an installation, because `ix` does not read it.
 | FR-001-AC-4 | No change deletes a record or gives it to another account ID. | Inspection |
 | FR-001-AC-5 | A change of repository is refused when the proof is absent from the new repository, names the first claim, or is in a repository of an account ID other than the one in the record on `main`. | Demonstration |
 | FR-001-AC-6 | After a removal, the state is `left` and each release of the publisher that the catalog ever listed has an `advisory` or `blocked` withdrawal. | Inspection |
-| FR-001-AC-7 | The catalog check refuses a listed publisher without a record, a record without a listed publisher, a different repository, a missing or malformed field and a duplicate name. | Test |
+| FR-001-AC-7 | The catalog check refuses a listed publisher without a record, a record without a listed publisher, a different repository, a missing, repeated or malformed field, a `State` other than exactly `active` or `left`, and a duplicate name. | Test |
 | FR-001-AC-8 | The remote check refuses an active record when the repository has another owner ID or when the proof at the recorded commit or on the default branch is not exactly the two lines of this claim. | Test |
 
 ## Dependencies
