@@ -1,0 +1,85 @@
+name: Check module releases
+
+# A maintainer starts this check for one commit. It never starts by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit ID of the pull request head
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # The revision that scripts/review_modules.py accepts.
+  IX_REVISION: 16d40919df6d1e56007f27124eece22a0ab00f2c
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      tests: ${{ steps.plan.outputs.tests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: agent-ix/ix-cli
+          ref: ${{ env.IX_REVISION }}
+          path: host
+          persist-credentials: false
+      - run: cargo build --release --locked -p ix
+        working-directory: host
+      - run: >-
+          python3 -I trusted/scripts/review_modules.py
+          --ix host/target/release/ix --candidate candidate
+          --fetch --plan plan.json
+      - id: plan
+        run: echo "tests=$(cat plan.json)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: validate
+    if: needs.validate.outputs.tests != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.validate.outputs.tests) }}
+    name: ${{ matrix.module }} on ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: agent-ix/ix-cli
+          ref: ${{ env.IX_REVISION }}
+          path: host
+          persist-credentials: false
+      - run: cargo build --release --locked -p ix
+        working-directory: host
+      - run: >-
+          python3 -I trusted/scripts/review_modules.py
+          --ix host/target/release/ix --candidate candidate
+          --fetch --test-native "$DIGEST"
+        env:
+          DIGEST: ${{ matrix.digest }}

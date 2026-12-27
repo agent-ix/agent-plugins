@@ -1,9 +1,11 @@
 import copy
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     "catalog", Path(__file__).parents[1] / "scripts/catalog.py"
@@ -116,6 +118,95 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(left["source"]["source"], "github")
             self.assertEqual(right["source"]["source"], "url")
             self.assertEqual(right["policy"]["installation"], "AVAILABLE")
+
+
+class PublisherRecordTests(unittest.TestCase):
+    """FR-001-AC-1: the publisher list and its records agree."""
+
+    COMMIT = "a" * 40
+    LISTED = [{"name": "acme", "repository": "https://github.com/acme/ix-modules"}]
+    RECORD = f"""# acme
+
+| Field | Value |
+|---|---|
+| GitHub account | acme |
+| Account ID | 1234567 |
+| Repository | https://github.com/acme/ix-modules |
+| Claim | https://github.com/agent-ix/agent-plugins/pull/7 |
+| Proof | https://github.com/acme/ix-modules/blob/{COMMIT}/ix-publisher.txt |
+| Accepted | 2027-01-15 by octocat |
+| State | active |
+"""
+
+    def records(self, listed, files):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "publishers").mkdir()
+            (root / "publishers/README.md").write_text("# Publisher records")
+            for name, text in files.items():
+                (root / f"publishers/{name}.md").write_text(text)
+            return catalog.publisher_records({"publishers": listed}, root)
+
+    def test_complete_record_is_accepted(self):
+        records = self.records(self.LISTED, {"acme": self.RECORD})
+        self.assertEqual(records["acme"]["Account ID"], "1234567")
+        self.assertEqual(self.records([], {}), {})
+
+    def test_list_and_records_must_match(self):
+        with self.assertRaisesRegex(ValueError, "differ: \\['acme'\\]"):
+            self.records(self.LISTED, {})
+        with self.assertRaisesRegex(ValueError, "differ: \\['acme'\\]"):
+            self.records([], {"acme": self.RECORD})
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            self.records(self.LISTED * 2, {"acme": self.RECORD})
+        moved = [{"name": "acme", "repository": "https://github.com/acme/other"}]
+        with self.assertRaisesRegex(ValueError, "differs from its record"):
+            self.records(moved, {"acme": self.RECORD})
+
+    def test_incomplete_or_foreign_record_is_refused(self):
+        for old, new, reason in [
+            ("| Account ID | 1234567 |\n", "", "template"),
+            ("# acme", "# other", "template"),
+            ("1234567", "acme", "Account ID"),
+            ("github.com/acme/ix-modules |", "github.com/other/x |", "Repository"),
+            ("pull/7", "issues/7", "Claim"),
+            (self.COMMIT, "main", "Proof"),
+            ("active", "gone", "State"),
+        ]:
+            with (
+                self.subTest(reason=reason, new=new),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
+                self.records(self.LISTED, {"acme": self.RECORD.replace(old, new)})
+
+    def test_claim_needs_the_account_and_the_exact_proof(self):
+        """FR-001-AC-2: another account ID, publisher or pull request is refused."""
+        record = self.records(self.LISTED, {"acme": self.RECORD})["acme"]
+        proof = f"publisher: acme\nclaim: {record['Claim']}\n"
+        for owner, content, reason in [
+            (1234567, proof, None),
+            (7654321, proof, "another account"),
+            (1234567, proof.replace("acme", "other"), "does not name"),
+            (1234567, proof.replace("pull/7", "pull/8"), "does not name"),
+        ]:
+            with (
+                self.subTest(owner=owner, content=content),
+                mock.patch.object(
+                    catalog,
+                    "public_repository",
+                    return_value={"owner": {"id": owner}},
+                ),
+                mock.patch.object(
+                    catalog.urllib.request,
+                    "urlopen",
+                    side_effect=lambda *_, **__: io.BytesIO(content.encode()),
+                ),
+            ):
+                if reason is None:
+                    catalog.verify_claim("acme", record)
+                    continue
+                with self.assertRaisesRegex(ValueError, reason):
+                    catalog.verify_claim("acme", record)
 
 
 if __name__ == "__main__":

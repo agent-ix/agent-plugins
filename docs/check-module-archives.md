@@ -8,6 +8,23 @@ Review every new or changed published entry in an Agent IX or outside
 release. A disposable machine without credentials is required because
 `ix module test` runs the publisher's code.
 
+## Start the complete check
+
+The [check workflow](../.github/workflows/check-modules.yml) does all the steps
+below for one commit. It never starts by itself. A maintainer starts it with the
+full commit ID of the pull request head:
+
+```bash
+gh workflow run check-modules.yml --ref main -f commit=<full commit ID>
+```
+
+It downloads each new or changed package from the release of its repository,
+validates all of them, and then tests each digest on its own fresh machine. The
+run fails if one package fails. Compare the commit ID in the run with the commit
+that you merge.
+
+Use the manual steps below when you cannot use the workflow.
+
 ## Prepare the review
 
 1. Use a trusted, clean build of the Rust host from
@@ -17,7 +34,8 @@ release. A disposable machine without credentials is required because
 2. Export the exact candidate commit, including its generated index.
    Stage regular copies of the reviewed release archives at their `location`
    paths relative to that index. Obtain the bytes independently from the
-   publisher's release. A release URL alone cannot pass.
+   publisher's release. A release URL alone cannot pass. On a machine with
+   network access, `--fetch` downloads them for you.
 3. Move those inputs to an offline disposable machine without credentials,
    agent sockets or personal data. Run the commands below from a separate,
    clean checkout of trusted `main` with Python 3.11 or newer. Use the candidate
