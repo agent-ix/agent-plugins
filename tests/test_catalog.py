@@ -121,7 +121,7 @@ class CatalogTests(unittest.TestCase):
 
 
 class PublisherRecordTests(unittest.TestCase):
-    """FR-001-AC-1: the publisher list and its records agree."""
+    """FR-001-AC-1, FR-001-AC-7: the publisher list and its records agree."""
 
     COMMIT = "a" * 40
     LISTED = [{"name": "acme", "repository": "https://github.com/acme/ix-modules"}]
@@ -180,7 +180,7 @@ class PublisherRecordTests(unittest.TestCase):
                 self.records(self.LISTED, {"acme": self.RECORD.replace(old, new)})
 
     def test_claim_needs_the_account_and_the_exact_proof(self):
-        """FR-001-AC-2: another account ID, publisher or pull request is refused."""
+        """FR-001-AC-2, FR-001-AC-8: another account ID, publisher or pull request is refused."""
         record = self.records(self.LISTED, {"acme": self.RECORD})["acme"]
         proof = f"publisher: acme\nclaim: {record['Claim']}\n"
         for owner, content, reason in [
