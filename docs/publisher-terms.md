@@ -14,8 +14,9 @@ request that [claims its name](publishing-modules.md#claim-your-name).
 - Agent IX refuses a reserved name, a look-alike of one and a name that misleads
   users about who publishes the module.
 - Keep your repository public and keep `ix-publisher.txt` in it.
-- You can move to another repository of the same account. You cannot transfer the
-  name to another account.
+- You can move to another repository of the same account. First create the release
+  of each listed version there again, with the same tag and the same files. You
+  cannot transfer the name to another account.
 
 ## Your modules
 
@@ -35,8 +36,8 @@ request that [claims its name](publishing-modules.md#claim-your-name).
 - The review checks who published the packages, their digests and their tests. It
   does not show that a module is harmless, and you must not claim that it does.
 - A listed version never changes. Publish another version to change one byte.
-- Keep the packages of a listed version attached to its GitHub release. `ix`
-  downloads them from there.
+- Keep the packages of each listed version attached to its GitHub release in your
+  recorded repository. `ix` downloads them from there, also after a move.
 - Agent IX promises no response time for a claim, a release or a withdrawal.
 
 ## Withdrawals

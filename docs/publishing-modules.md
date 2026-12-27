@@ -204,21 +204,27 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
 
 ### Move your repository
 
-The new repository must belong to the same GitHub account ID.
+The new repository must belong to the same GitHub account ID. After the move, `ix`
+downloads every listed version from the new repository.
 
-1. Open a pull request that changes `Repository` in your record and `repository`
+1. In the new repository, create the GitHub release `v<version>` again for each
+   version that the catalog lists. Attach the same package files under the same
+   names. A user cannot install a listed version whose files are missing or
+   different.
+2. Open a pull request that changes `Repository` in your record and `repository`
    in your entry of `publishers`.
-2. Commit `ix-publisher.txt` to the new repository. Its `claim` line has the
+3. Commit `ix-publisher.txt` to the new repository. Its `claim` line has the
    address of this pull request. A file with the address of your first claim is
    refused.
-3. Change `Claim` and `Proof` in your record. If your account has a new name,
+4. Change `Claim` and `Proof` in your record. If your account has a new name,
    also change `GitHub account`.
 
 ## List a release
 
 1. Create a GitHub release in the repository of your record. Its tag is `v` and
    the version, such as `v0.1.0`. Attach each package and keep it there, because
-   `ix` downloads it from this release.
+   `ix` downloads it from this release. Before you change the repository,
+   [create the release again](#move-your-repository) in the new one.
 2. Open a pull request that adds an entry to `modules` in `catalog.json`. Copy
    `release` from the entry in `dist/ix-index.json`:
 
