@@ -57,6 +57,7 @@ def catalogs(tmp_path, ix):
     entry = json.loads((candidate / "ix-index.json").read_bytes())["entries"][0]
     listing = {
         "name": "hello",
+        "repo": "agent-ix/hello",
         "group": "Tools",
         "description": "Greet someone.",
         "ix": {
@@ -283,7 +284,6 @@ class TestModuleReview:
     ):
         """One start reads the exact release assets and lists a machine for each."""
         base, candidate, listing = catalogs
-        listing["repo"] = "agent-ix/hello"
         generate(ix, candidate, listing)
         release = tmp_path / "release"
         release.mkdir()
@@ -320,7 +320,6 @@ class TestModuleReview:
     ):
         """A module can be released by another repository under its own tag."""
         base, candidate, listing = catalogs
-        listing["repo"] = "agent-ix/hello"
         listing["packages"] = {"repository": "agent-ix/host", "tag": "hello-v0.1.0"}
         generate(ix, candidate, listing)
         release = tmp_path / "release"
