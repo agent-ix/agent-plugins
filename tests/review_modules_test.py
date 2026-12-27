@@ -404,6 +404,28 @@ class TestModuleReview:
         assert index["publishers"] == publishers
         assert index["entries"][0]["publisher"] == "acme"
 
+    @pytest.mark.trace("FR-001-AC-10")
+    def test_claim_needs_its_generated_index(self, ix, catalogs, tmp_path):
+        """A new publisher changes the index before it lists a module."""
+        base, candidate, listing = catalogs
+        generate(ix, candidate, listing)
+        accepted = (candidate / "ix-index.json").read_bytes()
+        data = json.loads((candidate / "catalog.json").read_bytes())
+        (base / "catalog.json").write_text(json.dumps(data))
+        address = "https://github.com/acme/ix-modules"
+        data["publishers"] = [{"name": "acme", "repository": address}]
+        (candidate / "catalog.json").write_text(json.dumps(data))
+        plan = tmp_path / "plan.json"
+        with pytest.raises(ValueError, match="Stale ix-index"):
+            gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert not plan.exists()
+
+        index, _ = gate.project(ix, candidate, tmp_path / "claim")
+        assert index != accepted
+        (candidate / "ix-index.json").write_bytes(index)
+        gate.review(ix, base, candidate, None, fetch=True, plan=plan)
+        assert json.loads(plan.read_text()) == []
+
     @pytest.mark.trace("FR-002-AC-11")
     def test_unchanged_catalog_plans_no_test(self, ix, catalogs, tmp_path):
         """A change without a new listing needs no machine."""

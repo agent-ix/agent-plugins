@@ -200,7 +200,8 @@ give the full list. A name with a file in [`publishers`](../publishers) is taken
    Keep this file in place after the claim. The catalog check reads it again.
 
 3. Add the address of the pull request and the link to the file, at its full
-   commit ID, to your record.
+   commit ID, to your record. The reviewer fills in `Accepted` and adds
+   `ix-index.json`.
 
 ### Move your repository
 

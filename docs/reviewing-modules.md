@@ -27,7 +27,7 @@ check yourself.
 
    | Change | Files |
    |---|---|
-   | Claim or change of repository | `publishers/acme.md`, `catalog.json` |
+   | Claim or change of repository | `publishers/acme.md`, `catalog.json`, `ix-index.json` |
    | Release or withdrawal | `catalog.json`, `ix-index.json` |
    | Change of state | `publishers/acme.md` |
 
@@ -58,14 +58,15 @@ steps below explain each rule and what you still decide yourself.
 
 ## Finish each review
 
-1. For a release or a withdrawal, generate the index. Do this also when the pull
-   request already has one:
+1. Unless only the state of a publisher changes, generate the index. Do this also
+   when the pull request already has one:
 
    ```bash
    ix marketplace index catalog.json --output-dir . --from-source-list
    ```
 
-   `ix` reads only `ix-index.json`. Without it, the change reaches no user.
+   `ix` reads only `ix-index.json`, which also has the `publishers` list. Without
+   it, the change reaches no user and the check workflow refuses the commit.
 2. Commit your changes, push them and print the full commit ID:
 
    ```bash
@@ -75,18 +76,17 @@ steps below explain each rule and what you still decide yourself.
    git rev-parse HEAD
    ```
 
-   For a claim, add `publishers/acme.md` in place of `ix-index.json`. If GitHub does
-   not let you push to the branch of the publisher, push the same commit to a
-   branch of this repository. Open a pull request from it and link the first one.
+   For a claim or a change of repository, also add `publishers/acme.md`. For a
+   change of state, add only that file. If GitHub does not let you push to the
+   branch of the publisher, push the same commit to a branch of this repository.
+   Open a pull request from it and link the first one.
 3. Check that this commit has the index. The first command must print nothing, and
-   the second must list `ix-index.json`:
+   the second must list `ix-index.json`, except for a change of state:
 
    ```bash
    git status --short
    git diff --name-only origin/main HEAD
    ```
-
-   For a claim, the second command lists the record and `catalog.json`.
 4. Comment on the pull request with the full commit ID and what you checked.
 5. Merge exactly that commit:
 
@@ -129,7 +129,9 @@ If somebody else pushes a commit after you started, begin again at
    python3 scripts/catalog.py --check --remote
    ```
 
-6. [Finish the review](#finish-each-review).
+6. [Finish the review](#finish-each-review). Before the merge, start the
+   [check workflow](check-module-archives.md#start-the-complete-check) for the
+   commit. A claim has no package to test.
 
 ## Review a change of repository
 
@@ -145,8 +147,7 @@ If somebody else pushes a commit after you started, begin again at
 3. Do steps 3 to 5 of a claim for the new repository. Compare the account ID with
    the record on `main`. The proof must name the pull request of this change. Refuse
    a proof that names the first claim.
-4. Fill in `Accepted` in the record. If `ix-index.json` exists on `main`, generate
-   and commit it too. [Finish the review](#finish-each-review).
+4. Fill in `Accepted` in the record. [Finish the review](#finish-each-review).
 
 ## Review a release
 
