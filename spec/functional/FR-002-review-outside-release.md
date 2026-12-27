@@ -46,7 +46,9 @@ The [change check](../../docs/reviewing-modules.md#run-the-change-check) shall
 apply every condition above that does not need the packages: the record and the
 owner, the scope of the change, the review record, the digest history and the
 withdrawals. It reads the complete history of `catalog.json` on `main` and refuses
-a shallow checkout. The check workflow runs it first.
+a shallow checkout. It also refuses to remove the entry or the release of an
+outside module, because a [withdrawal](./FR-003-withdraw-release.md) stops a
+release and the listing stays. The check workflow runs it first.
 
 `ix module test` runs the code of the publisher. The reviewer runs it on a
 disposable machine that has no credentials.
@@ -100,7 +102,7 @@ the code is harmless, and `ix` does not confine a module.
 | FR-002-AC-9 | A fresh machine validates all selected packages and tests only the requested native digest. The check fails for a digest with no unique native match or a failed native case. | Test |
 | FR-002-AC-10 | With `--fetch`, each selected package comes from the release of the recorded repository. An Agent IX entry with `packages` uses the repository and tag that it names. A publisher that only the change names, a repository outside Agent IX for an Agent IX entry, and `packages` with another publisher or with missing, unknown or malformed fields are refused before a download. A failed download names the module and address, and a downloaded package whose digest differs stops the check. | Test |
 | FR-002-AC-11 | A successful validation lists one native test with platform, digest and machine for each selected package, and none for an unchanged catalog. A failed validation lists none. | Test |
-| FR-002-AC-12 | The change check refuses an outside release without an active record on `main`, with another owner of the repository, without a review record, or with a change to another entry, list or file. It accepts the release that keeps all these rules. | Test |
+| FR-002-AC-12 | The change check refuses an outside release without an active record on `main`, with another owner of the repository, without a review record, or with a change to another entry, list or file. It refuses to remove an outside entry or its release. It accepts the release that keeps all these rules. | Test |
 | FR-002-AC-13 | For Agent IX and outside releases, the change check refuses another digest for a module, version and platform that any commit of `main` listed, and a version with an `advisory` or `blocked` withdrawal. It refuses a checkout without the complete history. | Test |
 | FR-002-AC-14 | With an accepted publisher, the archive check of an outside release fetches its packages from the recorded repository, validates them and passes the native test, and the generated index names the publisher. | Test |
 
