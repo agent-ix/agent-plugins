@@ -13,17 +13,17 @@
               {
                 "platform": "linux/aarch64",
                 "digest": "sha256:afdac510fc77f118098e5f3e3631ca0211f9db0a4240f2270805cb266e52d762",
-                "location": "packages/quoin/0.54.1/quoin-0.54.1-linux-aarch64.tar"
+                "location": "quoin-0.54.1-linux-aarch64.tar"
               },
               {
                 "platform": "linux/x86_64",
                 "digest": "sha256:1e2ce72ca51857599d7c85fe25e1ab2511d55b5fb6fbdbac30ab8539ae4a7915",
-                "location": "packages/quoin/0.54.1/quoin-0.54.1-linux-x86_64.tar"
+                "location": "quoin-0.54.1-linux-x86_64.tar"
               },
               {
                 "platform": "macos/aarch64",
                 "digest": "sha256:cb2694a34a0b130b9b37e8d0d3a6e000d4f8a020cc36b7726beefe2bafb0ec7f",
-                "location": "packages/quoin/0.54.1/quoin-0.54.1-macos-aarch64.tar"
+                "location": "quoin-0.54.1-macos-aarch64.tar"
               }
             ],
             "dependencies": [
@@ -92,17 +92,17 @@
               {
                 "platform": "linux/aarch64",
                 "digest": "sha256:520ba472993618eae356e4abffceb10ef2eb0bce4983ab7144a3f7da7ea83e03",
-                "location": "packages/quire/0.60.0/quire-0.60.0-linux-aarch64.tar"
+                "location": "quire-0.60.0-linux-aarch64.tar"
               },
               {
                 "platform": "linux/x86_64",
                 "digest": "sha256:51b8121a78cbebbc4586ab1919a8e3ca9fb85bde86afe7d92f7dd4da19a68e2c",
-                "location": "packages/quire/0.60.0/quire-0.60.0-linux-x86_64.tar"
+                "location": "quire-0.60.0-linux-x86_64.tar"
               },
               {
                 "platform": "macos/aarch64",
                 "digest": "sha256:ac632d022e7982b575aed6d9cb2124a2847c3ec0404212d51615cf8d29ae1614",
-                "location": "packages/quire/0.60.0/quire-0.60.0-macos-aarch64.tar"
+                "location": "quire-0.60.0-macos-aarch64.tar"
               }
             ],
             "dependencies": [],
