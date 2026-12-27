@@ -29,7 +29,7 @@ Use the manual steps below when you cannot use the workflow.
 ## Prepare the review
 
 1. Use a trusted, clean build of the Rust host from
-   [`agent-ix/ix-cli` at 2b29c048](https://github.com/agent-ix/ix-cli/tree/2b29c0488e974e575bb0ba88a86cc1879d44741f).
+   [`agent-ix/ix-cli` at 8b4d0e50](https://github.com/agent-ix/ix-cli/tree/8b4d0e50ab831313586e862d1eb6ebfad6667d3e).
    Build with `cargo build --release --locked -p ix`. Keep the binary outside the candidate.
    The checker compares the revision and clean source state from `ix version --json`.
 2. Export the exact candidate commit, including its generated index.

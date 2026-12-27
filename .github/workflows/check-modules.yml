@@ -14,7 +14,7 @@ permissions:
 
 env:
   # The revision that scripts/review_modules.py accepts.
-  IX_REVISION: 2b29c0488e974e575bb0ba88a86cc1879d44741f
+  IX_REVISION: 8b4d0e50ab831313586e862d1eb6ebfad6667d3e
 
 jobs:
   validate:
