@@ -56,8 +56,9 @@ make index
 This runs `ix marketplace index catalog.json --output-dir . --from-source-list`.
 Set `IX` to use an `ix` that is not on your `PATH`.
 
-Released `ix` versions refuse an index with a field they do not know, so use only
-these fields:
+The generator adds the repository and tag of each release to the index. Released
+`ix` versions refuse an index with a field they do not know, so use only these
+fields:
 
 | Field in `catalog.json` | Content |
 |---|---|
@@ -66,8 +67,12 @@ these fields:
 | `ix.publisher` | Publisher of an entry that is not from `agent-ix`. `publishers` must list it. |
 | `ix.published.review` | `reviewer` and `date` (`YYYY-MM-DD`) of the review of this release. |
 
-An Agent IX entry whose packages are not in the release `v<version>` of its `repo`
-also needs `packages`, beside `ix` and not in it. Only the archive check reads it:
+The packages stay in a GitHub release, and `ix` gets them there. The `location` of
+an artifact is the file name of the release asset, with no directory. Keep each
+listed release and its files.
+
+An Agent IX entry needs `repo`. If its packages are not in the release `v<version>`
+of that repository, it also needs `packages`, beside `ix` and not in it:
 
 ```json
 "packages": { "repository": "agent-ix/ix-cli", "tag": "<tag of the release>" }

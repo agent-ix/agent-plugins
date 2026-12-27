@@ -195,8 +195,8 @@ the archive check below. Agent IX releases use the same archive check.
 6. Generate and commit the index. [Check the exact archives](check-module-archives.md)
    for this commit on every listed platform. The check workflow does this in one
    start, with the packages from the release of the recorded repository. Keep downloaded archives out of
-   the commit. Each package must be available beside the official index at
-   its listed location before the release reaches users.
+   the commit. `ix` gets each package from that release, so its files must stay
+   there with the names in `location`.
 7. [Finish the review](#finish-each-review). The comment also has the version of
    `ix`, each digest and platform, and the validation and test results.
 
