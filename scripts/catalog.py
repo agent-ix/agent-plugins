@@ -44,6 +44,90 @@ def load_inventory(root=ROOT):
     return data
 
 
+RECORD_FIELDS = (
+    "GitHub account",
+    "Account ID",
+    "Repository",
+    "Claim",
+    "Proof",
+    "Accepted",
+    "State",
+)
+CLAIM = r"https://github\.com/agent-ix/agent-plugins/pull/[1-9][0-9]*"
+
+
+def publisher_record(name, root):
+    """Read the record that binds a publisher name to one GitHub account."""
+    path = root / "publishers" / f"{name}.md"
+    if not path.is_file():
+        raise ValueError(f"Publisher has no record: {path.name}")
+    text = path.read_text()
+    # Every line that a reader sees as a table row counts, also a repeated one.
+    header, rule, *rows = [
+        line for line in text.splitlines() if line.lstrip().startswith("|")
+    ] + [""] * 2
+    rows = [
+        re.fullmatch(r"\| ([^|\s][^|]*?) \| ([^|\s][^|]*?) \|", line)
+        for line in rows
+        if line
+    ]
+    if (
+        not text.startswith(f"# {name}\n")
+        or (header, rule) != ("| Field | Value |", "|---|---|")
+        or None in rows
+        or [row[1] for row in rows] != list(RECORD_FIELDS)
+    ):
+        raise ValueError(f"Publisher record does not follow the template: {name}")
+    record = {row[1]: row[2] for row in rows}
+    repository = record["Repository"]
+    account = re.escape(record["GitHub account"])
+    for key, pattern in {
+        "Account ID": r"[1-9][0-9]*",
+        "Repository": rf"https://github\.com/(?i:{account})/[A-Za-z0-9._-]+",
+        "Claim": CLAIM,
+        "Proof": rf"{re.escape(repository)}/blob/[0-9a-f]{{40}}/ix-publisher\.txt",
+        "Accepted": r"[0-9]{4}-[0-9]{2}-[0-9]{2} by \S+",
+        "State": r"active|left",
+    }.items():
+        if not re.fullmatch(pattern, record[key]):
+            raise ValueError(f"Invalid {key} in the publisher record: {name}")
+    return record
+
+
+def publisher_records(data, root=ROOT):
+    """Match the listed publishers with their records, one for one."""
+    listed = {item["name"]: item["repository"] for item in data.get("publishers", [])}
+    if len(listed) != len(data.get("publishers", [])):
+        raise ValueError("Duplicate publisher")
+    kept = {path.stem for path in (root / "publishers").glob("*.md")} - {"README"}
+    if kept != set(listed):
+        raise ValueError(
+            f"Publisher list and records differ: {sorted(kept ^ set(listed))}"
+        )
+    records = {name: publisher_record(name, root) for name in listed}
+    for name, record in records.items():
+        if record["Repository"] != listed[name]:
+            raise ValueError(f"Publisher repository differs from its record: {name}")
+    return records
+
+
+def verify_claim(name, record):
+    """Compare a claim with the public repository of the publisher."""
+    repository = record["Repository"].removeprefix("https://github.com/")
+    metadata = public_repository(repository)
+    if str(metadata["owner"]["id"]) != record["Account ID"]:
+        raise ValueError(f"Repository belongs to another account: {name}")
+    commit = record["Proof"].split("/blob/")[1].split("/")[0]
+    expected = f"publisher: {name}\nclaim: {record['Claim']}\n"
+    for revision in (commit, "HEAD"):
+        with urllib.request.urlopen(
+            f"https://raw.githubusercontent.com/{repository}/{revision}/ix-publisher.txt",
+            timeout=30,
+        ) as response:
+            if response.read(4096).decode() != expected:
+                raise ValueError(f"Proof does not name this claim: {name}")
+
+
 def catalogs(data):
     claude = {
         "name": data["name"],
@@ -112,6 +196,7 @@ def public_repository(repo):
         metadata = json.load(response)
     if metadata["private"] or metadata["archived"]:
         raise ValueError(f"Repository must be public and active: {repo}")
+    return metadata
 
 
 def validate_package(plugin, source):
@@ -228,8 +313,14 @@ def main():
     )
     args = parser.parse_args()
     data = load_inventory()
+    records = publisher_records(data)
     generate(data, check=args.check)
     if args.remote:
+        for name, record in records.items():
+            if record["State"] == "active":
+                verify_claim(name, record)
+            else:
+                print(f"Publisher left, claim not checked: {name}", flush=True)
         verify_remote(data)
 
 

@@ -102,9 +102,16 @@ If somebody else pushes a commit after you started, begin again at
    gh api repos/acme/ix-modules/contents/ix-publisher.txt -H "Accept: application/vnd.github.raw"
    ```
 
-5. Check that the record links to the same file at a full commit ID, and that
-   `publishers` in `catalog.json` has the same name and repository.
-6. Fill in `Accepted` in the record and [finish the review](#finish-each-review).
+5. Fill in `Accepted` in the record. Then run the check, which repeats steps 3
+   and 4 and compares the record with `publishers` in `catalog.json`. Run it from
+   a checkout of `main` with only the record and `catalog.json` of the pull
+   request copied into it:
+
+   ```bash
+   python3 scripts/catalog.py --check --remote
+   ```
+
+6. [Finish the review](#finish-each-review).
 
 ## Review a change of repository
 
@@ -168,7 +175,8 @@ the archive check below. Agent IX releases use the same archive check.
    ```
 
 6. Generate and commit the index. [Check the exact archives](check-module-archives.md)
-   for this commit on every listed platform. Keep downloaded archives out of
+   for this commit on every listed platform. The check workflow does this in one
+   start, with the packages from the release of the recorded repository. Keep downloaded archives out of
    the commit. Each package must be available beside the official index at
    its listed location before the release reaches users.
 7. [Finish the review](#finish-each-review). The comment also has the version of
