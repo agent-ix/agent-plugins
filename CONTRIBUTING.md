@@ -95,3 +95,37 @@ run each digest's native cases on a fresh machine. Follow the
 [review procedure](docs/reviewing-modules.md) for a claim, a release or a
 withdrawal of another publisher. The [publishing guide](docs/publishing-modules.md)
 has the steps for the publisher.
+
+### Release the starter set
+
+[`modules/starter`](modules/starter/ix-module.toml) is the manifest of
+`agent-ix/starter`. It names the commands of Flow, Quire and Quoin. The
+`dependencies` of its entry in `catalog.json` pin their exact versions (`=0.4.1`).
+Any other pins need a new version of the set, also when the manifest stays the same.
+The catalog lists one version of each module, so a pull request that lists a new Flow,
+Quire or Quoin also releases a new starter set. `make check` refuses an exact pin of a
+version that the catalog does not list.
+
+1. Raise `version` in the manifest and package it for each of its platforms:
+
+   ```bash
+   mkdir -p dist
+   for platform in linux/x86_64 linux/aarch64 macos/aarch64; do
+     ix module package modules/starter --output-dir dist --platform "$platform"
+   done
+   ```
+
+2. Copy `version` and the artifacts from `dist/ix-index.json` to the `starter` entry,
+   and pin versions that the catalog lists. Set the tag in `packages` to
+   `starter-v<version>`. Run `make index`.
+3. Test the pinned versions together. In an empty directory, put `ix`, and beside it a
+   directory `ix-catalog` with the new `ix-index.json` and the packages of the four
+   modules. Without a network, run `ix install agent-ix/starter --offline` and then
+   `ix flow --version`, `ix quire --version` and `ix quoin --version`.
+4. After the review, create the release with the same package files, run the
+   [archive check](docs/check-module-archives.md) and merge:
+
+   ```bash
+   gh release create starter-v<version> dist/starter-*.tar \
+     --repo agent-ix/agent-plugins --target <reviewed commit> --latest=false
+   ```

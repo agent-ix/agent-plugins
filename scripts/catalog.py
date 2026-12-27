@@ -41,6 +41,7 @@ def load_inventory(root=ROOT):
             listed = plugin.get(key, plugin["skills"])
             if not isinstance(listed, list) or len(set(listed)) != len(listed):
                 raise ValueError(f"Declare distinct expected skills: {name}")
+    check_exact_pins(data)
     return data
 
 
@@ -145,6 +146,28 @@ def listings(data):
                 raise ValueError(f"Duplicate module: {module}")
             found[module] = entry
     return found
+
+
+def check_exact_pins(data):
+    """Refuse a release that needs an exact version that this catalog does not list."""
+    published = {
+        module: entry["ix"]["published"]
+        for module, entry in listings(data).items()
+        if "published" in entry["ix"]
+    }
+    for module, listed in published.items():
+        for needed in listed["release"].get("dependencies", []):
+            pin = re.fullmatch(
+                r"=\s*([0-9]+\.[0-9]+\.[0-9]+(?:[-+]\S+)?)", needed["version"]
+            )
+            if not pin or "source" in needed:
+                continue
+            present = published.get(needed["module"], {}).get("version")
+            if present != pin[1]:
+                raise ValueError(
+                    f"{module} {listed['version']} pins {needed['module']} {pin[1]}, "
+                    f"but the catalog lists {present or 'no release'}"
+                )
 
 
 def listed_digests(root):

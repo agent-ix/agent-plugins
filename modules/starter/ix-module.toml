@@ -1,0 +1,16 @@
+manifest_version = 1
+id = "agent-ix/starter"
+version = "0.1.0"
+
+[compatibility]
+host = ">=0.1.0"
+platforms = ["linux/x86_64", "linux/aarch64", "macos/aarch64"]
+
+# The exact versions are the requirements of this entry in catalog.json.
+[[bundles]]
+name = "starter"
+members = [
+  { module = "agent-ix/flow", kind = "command", name = "flow" },
+  { module = "agent-ix/quire", kind = "command", name = "quire" },
+  { module = "agent-ix/quoin", kind = "command", name = "quoin" },
+]

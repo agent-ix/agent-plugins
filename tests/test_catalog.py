@@ -39,6 +39,29 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 catalog.load_inventory(root)
 
+    def test_exact_pin_of_an_unlisted_version_is_rejected(self):
+        def release(data, module):
+            return catalog.listings(data)[f"agent-ix/{module}"]["ix"]["published"]
+
+        # A new Flow, Quire or Quoin needs a new starter set in the same change.
+        for module in ("flow", "quire", "quoin"):
+            with self.subTest(module=module):
+                self.rejected_inventory(
+                    lambda d, name=module: release(d, name).update(version="99.0.0")
+                )
+        self.rejected_inventory(
+            lambda d: release(d, "starter")["release"]["dependencies"].append(
+                {"module": "agent-ix/absent", "version": "=1.0.0"}
+            )
+        )
+        # A range or a pin in another source is not a pin in this catalog.
+        data = copy.deepcopy(self.data)
+        release(data, "starter")["release"]["dependencies"] += [
+            {"module": "agent-ix/absent", "version": ">=1.0.0"},
+            {"module": "acme/tool", "version": "=1.0.0", "source": "acme"},
+        ]
+        catalog.check_exact_pins(data)
+
     def test_private_entry_is_rejected(self):
         self.rejected_inventory(lambda d: d["plugins"][0].update(visibility="private"))
 
@@ -79,9 +102,11 @@ class CatalogTests(unittest.TestCase):
 
     def test_skill_less_claude_only_plugin_is_accepted(self):
         data = copy.deepcopy(self.data)
-        data["plugins"].append(
-            {**data["plugins"][0], "name": "panel-mod", "skills": [], "codex": False}
-        )
+        plugin = {**data["plugins"][0], "name": "panel-mod", "skills": []}
+        plugin["codex"] = False
+        # Two entries cannot name one module.
+        plugin.pop("ix")
+        data["plugins"].append(plugin)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "catalog.json").write_text(json.dumps(data))
