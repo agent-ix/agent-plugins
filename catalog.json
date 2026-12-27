@@ -480,6 +480,53 @@
           }
         }
       }
+    },
+    {
+      "name": "fsl",
+      "group": "Specifications and Markdown",
+      "description": "Check, test, verify and monitor FSL specifications.",
+      "repo": "agent-ix/filament-driver",
+      "ix": {
+        "module": "fsl",
+        "published": {
+          "version": "0.4.3",
+          "release": {
+            "host": ">=0.1.0",
+            "artifacts": [
+              {
+                "platform": "linux/aarch64",
+                "digest": "sha256:3f81547ba6d210337b15b05ed42cfcaeba1f6d7fbbe4cff1cbb79cff2d29df8c",
+                "location": "fsl-0.4.3-linux-aarch64.tar"
+              },
+              {
+                "platform": "linux/x86_64",
+                "digest": "sha256:275db70cdeee74c7c5d354ae59232d7e31e1b7ce959b6a49f59c0e8335e07ffe",
+                "location": "fsl-0.4.3-linux-x86_64.tar"
+              },
+              {
+                "platform": "macos/aarch64",
+                "digest": "sha256:bcdd72a7f323cc58423a0771975a8f35487d80d5d26e736dd77b4a5a2ec0f469",
+                "location": "fsl-0.4.3-macos-aarch64.tar"
+              },
+              {
+                "platform": "macos/x86_64",
+                "digest": "sha256:44ab27b5378b2da3827027062063a62e43f58d36910565fd48758c5b7d4526ff",
+                "location": "fsl-0.4.3-macos-x86_64.tar"
+              }
+            ],
+            "dependencies": [],
+            "contributions": [
+              {
+                "key": {
+                  "kind": "command",
+                  "name": "fsl"
+                },
+                "members": []
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "publishers": [],
