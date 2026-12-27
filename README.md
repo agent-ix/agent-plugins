@@ -22,9 +22,15 @@ This repository holds two things from one source list, [catalog.json](catalog.js
   the root of this repository, its built-in `official` source (publisher
   `agent-ix`).
 
-The index lists the modules `agent-ix/quire` and `agent-ix/quoin`. Quoin needs
-`agent-ix/flow`, which is not published yet, so Quoin cannot be installed from
-this catalog. Set `IX_OFFICIAL_CATALOG=off` to leave the source out.
+The index lists the modules `agent-ix/quire` and `agent-ix/quoin`. No released
+`ix` can install them yet. Both need a build with
+[ix-cli#109](https://github.com/agent-ix/ix-cli/pull/109), which reads this index,
+and [ix-cli#111](https://github.com/agent-ix/ix-cli/pull/111), which installs from
+a catalog. Quoin also needs `agent-ix/flow`, which is not published yet.
+
+A build of `rust-v0.1.1`, or of a later commit before ix-cli#109, refuses this
+index with `invalid marketplace index`. Installs from your other catalogs then fail
+too. Set `IX_OFFICIAL_CATALOG=off` to leave this source out and keep them working.
 
 To make a module of your own, follow the [publishing guide](docs/publishing-modules.md).
 
