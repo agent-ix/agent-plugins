@@ -30,6 +30,8 @@ them. Quoin needs Flow and Quire, so `ix install agent-ix/quoin` installs all th
 workflows also need the `quoin` and `ix-flow` commands on your `PATH`.
 Some commands of `ix assurance` need `quoin`, `quire`, `ix-flow`, `git` or `gh` there.
 Quire, Quoin and the starter set have no package for Intel Macs.
+On Linux, `signet` needs glibc 2.39 or later, and `assurance` needs 2.38 (x86_64) or
+2.39 (arm64).
 
 A build of `rust-v0.1.1`, or of a later commit without
 [ix-cli#109](https://github.com/agent-ix/ix-cli/pull/109), refuses this index with
