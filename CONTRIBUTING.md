@@ -118,10 +118,14 @@ version that the catalog does not list.
 2. Copy `version` and the artifacts from `dist/ix-index.json` to the `starter` entry,
    and pin versions that the catalog lists. Set the tag in `packages` to
    `starter-v<version>`. Run `make index`.
-3. Test the pinned versions together. In an empty directory, put `ix`, and beside it a
-   directory `ix-catalog` with the new `ix-index.json` and the packages of the four
-   modules. Without a network, run `ix install agent-ix/starter --offline` and then
-   `ix flow --version`, `ix quire --version` and `ix quoin --version`.
+3. Test the pinned versions together on every platform that the set lists, before the
+   pull request that lists the set merges. On a machine of each platform, put `ix` in an
+   empty directory, and beside it a directory `ix-catalog` with the new `ix-index.json`
+   and the packages of the four modules. Without a network, run
+   `ix install agent-ix/starter --offline` and then `ix flow --version`,
+   `ix quire --version` and `ix quoin --version`. Record the platform, the machine and
+   the three versions in the pull request. If a platform has no passing run, remove its
+   artifacts from the entry or wait for the run. Emulation counts only for Linux.
 4. After the review, create the release with the same package files, run the
    [archive check](docs/check-module-archives.md) and merge:
 
