@@ -121,11 +121,14 @@ version that the catalog does not list.
 3. Test the pinned versions together on every platform that the set lists, before the
    pull request that lists the set merges. On a machine of each platform, put `ix` in an
    empty directory, and beside it a directory `ix-catalog` with the new `ix-index.json`
-   and the packages of the four modules. Without a network, run
-   `ix install agent-ix/starter --offline` and then `ix flow --version`,
-   `ix quire --version` and `ix quoin --version`. Record the platform, the machine and
-   the three versions in the pull request. If a platform has no passing run, remove its
-   artifacts from the entry or wait for the run. Emulation counts only for Linux.
+   and the packages of the four modules. Set `IX_CONFIG_ROOT` to a new empty directory:
+   with a catalog that an earlier `ix` cached, the new `ix-catalog` is not read. Without
+   a network, run `ix install agent-ix/starter --offline` and then `ix modules`,
+   `ix flow --version`, `ix quire --version` and `ix quoin --version`. The run passes
+   if `ix modules` lists the new version of the set and the three versions equal its
+   pins. Record the platform, the machine and the versions in the pull request. If a
+   platform has no passing run, wait for the run, or remove its artifacts from the entry
+   and run `make index` again. Emulation counts only for Linux.
 4. After the review, create the release with the same package files, run the
    [archive check](docs/check-module-archives.md) and merge:
 
