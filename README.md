@@ -24,20 +24,19 @@ This repository holds two things from one source list, [catalog.json](catalog.js
 
 The index lists the modules `agent-ix/flow`, `agent-ix/quire`, `agent-ix/quoin`,
 `agent-ix/signet`, `agent-ix/assurance` and `agent-ix/fsl`, and the starter set
-`agent-ix/starter`: Flow, Quire and Quoin at versions that were tested together. No
-released `ix` can install them yet. They need a build with
-[ix-cli#109](https://github.com/agent-ix/ix-cli/pull/109), which reads this index,
-and [ix-cli#111](https://github.com/agent-ix/ix-cli/pull/111), which installs from
-a catalog. Quoin needs Flow and Quire, so `ix install agent-ix/quoin` installs all
-three. Its workflows also need the `quoin` and `ix-flow` commands on your `PATH`.
+`agent-ix/starter`: Flow, Quire and Quoin at versions that were tested together.
+[`ix` 0.12.0](https://github.com/agent-ix/ix-cli/releases/tag/v0.12.0) or later installs
+them. Quoin needs Flow and Quire, so `ix install agent-ix/quoin` installs all three. Its
+workflows also need the `quoin` and `ix-flow` commands on your `PATH`.
 Some commands of `ix assurance` need `quoin`, `quire`, `ix-flow`, `git` or `gh` there.
-The `fsl` packages are larger than 128 MiB, so they also need
-[ix-cli#117](https://github.com/agent-ix/ix-cli/pull/117).
 Quire, Quoin and the starter set have no package for Intel Macs.
+On Linux, `signet` needs glibc 2.39 or later, and `assurance` needs 2.38 (x86_64) or
+2.39 (arm64).
 
-A build of `rust-v0.1.1`, or of a later commit before ix-cli#109, refuses this
-index with `invalid marketplace index`. Installs from your other catalogs then fail
-too. Set `IX_OFFICIAL_CATALOG=off` to leave this source out and keep them working.
+A build of `rust-v0.1.1`, or of a later commit without
+[ix-cli#109](https://github.com/agent-ix/ix-cli/pull/109), refuses this index with
+`invalid marketplace index`. Installs from your other catalogs then fail too. Update
+`ix`, or set `IX_OFFICIAL_CATALOG=off` to leave this source out.
 
 To make a module of your own, follow the [publishing guide](docs/publishing-modules.md).
 
