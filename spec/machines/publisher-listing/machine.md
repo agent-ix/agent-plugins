@@ -6,6 +6,10 @@ object: state_machine
 relationships:
   - type: references
     target: ix://agent-ix/agent-plugins/subject_m73
+  - type: references
+    target: ix://agent-ix/agent-plugins/m73_publisher_disposition
+  - type: references
+    target: ix://agent-ix/agent-plugins/m73_withdrawal_receipt
   - type: consumes
     target: ix://agent-ix/agent-plugins/E294
   - type: consumes
@@ -55,14 +59,14 @@ operating_contract:
       emitted_events: []
     - id: t05_claimpending_claimed_claim_recorded
       operation: t05_claimpending_claimed_claim_recorded
-      event: ix://agent-ix/agent-plugins/E295
+      event: ix://agent-ix/dev-team/E001
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
       emitted_events: []
     - id: t06_claimpending_proposed_claim_refused
       operation: t06_claimpending_proposed_claim_refused
-      event: ix://agent-ix/agent-plugins/E295
+      event: ix://agent-ix/dev-team/E001
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
@@ -195,21 +199,21 @@ operating_contract:
       emitted_events: []
     - id: t19_proposed_left_publisher_remove
       operation: t19_proposed_left_publisher_remove
-      event: ix://agent-ix/agent-plugins/E295
+      event: ix://agent-ix/dev-team/E001
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
       emitted_events: []
     - id: t19_claimpending_left_publisher_remove
       operation: t19_claimpending_left_publisher_remove
-      event: ix://agent-ix/agent-plugins/E295
+      event: ix://agent-ix/dev-team/E001
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
       emitted_events: []
     - id: t19_claimed_left_publisher_remove
       operation: t19_claimed_left_publisher_remove
-      event: ix://agent-ix/agent-plugins/E295
+      event: ix://agent-ix/dev-team/E001
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
@@ -379,7 +383,7 @@ operating_contract:
       on_unknown: wait-for-evidence
     - clause: g_claim_recorded
       evidence:
-        - fact: ix://agent-ix/agent-plugins/E295
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
         - fact: ix://agent-ix/dev-team/E001
@@ -388,7 +392,7 @@ operating_contract:
       on_unknown: wait-for-evidence
     - clause: g_claim_refused
       evidence:
-        - fact: ix://agent-ix/agent-plugins/E295
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
         - fact: ix://agent-ix/dev-team/E001
@@ -505,7 +509,7 @@ operating_contract:
       on_unknown: wait-for-evidence
     - clause: g_publisher_remove
       evidence:
-        - fact: ix://agent-ix/agent-plugins/E295
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
         - fact: ix://agent-ix/dev-team/E001
@@ -517,7 +521,7 @@ operating_contract:
         - fact: ix://agent-ix/agent-plugins/E295
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
-        - fact: ix://agent-ix/dev-team/E001
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
@@ -526,7 +530,7 @@ operating_contract:
         - fact: ix://agent-ix/agent-plugins/E299
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
-        - fact: ix://agent-ix/dev-team/E001
+        - fact: ix://agent-ix/agent-plugins/m73_withdrawal_receipt
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
@@ -562,7 +566,7 @@ operating_contract:
         - fact: ix://agent-ix/agent-plugins/E299
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
-        - fact: ix://agent-ix/dev-team/E001
+        - fact: ix://agent-ix/agent-plugins/m73_withdrawal_receipt
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
@@ -571,7 +575,7 @@ operating_contract:
         - fact: ix://agent-ix/agent-plugins/E299
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
-        - fact: ix://agent-ix/dev-team/E001
+        - fact: ix://agent-ix/agent-plugins/m73_withdrawal_receipt
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
@@ -580,7 +584,7 @@ operating_contract:
         - fact: ix://agent-ix/agent-plugins/E299
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
-        - fact: ix://agent-ix/dev-team/E001
+        - fact: ix://agent-ix/agent-plugins/m73_withdrawal_receipt
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
@@ -590,6 +594,8 @@ operating_contract:
 # [M73] M73 plugin publisher and listing machine
 
 [FR-1627](ix://agent-ix/agent-plugins/FR-1627) provides the authority, effects, readback, refusal, reconciliation and source joins for these transitions. Unopened projects the absence of a claim. The ten reviewed states start at Proposed. Each optional evidence field is a snapshot judgement of the exact named composite guard and branch under FR-1627. A missing fact is unknown; a verified event branch excludes its sibling branches even when their branch-specific proof is inapplicable. Discriminating status, offering presence/absence, branch and current revision is required before selecting. A property in this projection does not supply evidence or grant by itself.
+
+`publisher_disposition` comes only from the original scoped [publisher decision readback](publisher-disposition.md). `withdrawal_scope`, `qualified_review_disposition` and `retained_offering_condition` come from the exact [withdrawal receipt](withdrawal-receipt.md) and the owning review and offering records it cites. Bind them under the same current snapshot before evaluating the selected branch. An unreadable retained condition cannot select a candidate-only restoration row. A cancellation retires the candidate's accepted authority within the same local projection commit.
 
 This projection consumes original facts or qualified requests and records an M73 decision. No typed transition grants direct provider execution or publishes another owner's fact. FR-1627 declares the authorization, exact readback and partial-effect handling for requesting provider effects. Owner event declarations live in `spec/events`.
 
@@ -615,7 +621,11 @@ This projection consumes original facts or qualified requests and records an M73
 | withdraw_listing | Boolean | 0..1 | |
 | publisher_remove | Boolean | 0..1 | |
 | publisher_move | Boolean | 0..1 | |
+| publisher_disposition | String | 0..1 | |
 | withdraw_entry | Boolean | 0..1 | |
+| withdrawal_scope | String | 0..1 | |
+| qualified_review_disposition | Boolean | 0..1 | |
+| retained_offering_condition | String | 0..1 | |
 | prior_advisory | Boolean | 0..1 | |
 | prior_block | Boolean | 0..1 | |
 | prior_restore | Boolean | 0..1 | |
@@ -640,13 +650,13 @@ self.claim_proof = true
 ### g_claim_recorded
 
 ```filament
-self.claim_recorded = true
+self.claim_recorded = true and self.publisher_disposition = "claim_recorded"
 ```
 
 ### g_claim_refused
 
 ```filament
-self.claim_refused = true
+self.claim_refused = true and self.publisher_disposition = "claim_refused"
 ```
 
 ### g_submit
@@ -724,19 +734,21 @@ self.withdraw_listing = true
 ### g_publisher_remove
 
 ```filament
-self.publisher_remove = true
+self.publisher_remove = true and self.publisher_disposition = "removed"
 ```
 
 ### g_publisher_move
 
 ```filament
-self.publisher_move = true
+self.publisher_move = true and self.publisher_disposition = "source_moved"
 ```
 
 ### g_withdraw_entry
 
 ```filament
 self.withdraw_entry = true
+  and self.withdrawal_scope = "whole_entry"
+  and self.qualified_review_disposition = true
 ```
 
 ### g_prior_advisory
@@ -761,18 +773,27 @@ self.prior_restore = true
 
 ```filament
 self.withdraw_candidate_listed = true
+  and self.withdrawal_scope = "candidate_only"
+  and self.qualified_review_disposition = true
+  and self.retained_offering_condition = "listed"
 ```
 
 ### g_withdraw_candidate_advisory
 
 ```filament
 self.withdraw_candidate_advisory = true
+  and self.withdrawal_scope = "candidate_only"
+  and self.qualified_review_disposition = true
+  and self.retained_offering_condition = "advisory"
 ```
 
 ### g_withdraw_candidate_blocked
 
 ```filament
 self.withdraw_candidate_blocked = true
+  and self.withdrawal_scope = "candidate_only"
+  and self.qualified_review_disposition = true
+  and self.retained_offering_condition = "blocked"
 ```
 
 ## Operations
@@ -791,13 +812,13 @@ Pre: g_claim_proof
 
 ### t05_claimpending_claimed_claim_recorded
 
-Source M73-T05. Verify G3 and exact original claim_recorded branch. Read active record, new revision and catalogue/index commit. Version 1 alone cannot qualify this branch.
+Source M73-T05. Verify G3 from the original E001 claim_recorded observation. Read the active record, new revision and exact catalogue and index commit.
 
 Pre: g_claim_recorded
 
 ### t06_claimpending_proposed_claim_refused
 
-Source M73-T06. Verify G3 and original durable claim_refused receipt with reason, retaining the proposed claim and no owner write. Version 1 alone cannot qualify this branch.
+Source M73-T06. Verify G3 from the original E001 claim_refused observation with its durable reason. Retain the proposed claim and the verified no-write outcome.
 
 Pre: g_claim_refused
 
@@ -851,7 +872,7 @@ Pre: g_revision_replace
 
 ### t13_accepted_listed_publish
 
-Source M73-T13. Verify G8 by exact committed catalogue/index/manifest and accepted pin. Confirm active publisher and unblocked status. Update offering.
+Source M73-T13. Verify G8 from the exact committed catalogue, index, manifest and accepted pin. Confirm the active publisher and the candidate's own status. A distinct, independently reviewed fixed version can become the new offering while the old blocked version and its digests remain blocked.
 
 Pre: g_publish
 
@@ -911,19 +932,19 @@ Pre: g_withdraw_listing
 
 ### t19_proposed_left_publisher_remove
 
-Source M73-T19. Verify G3/G11 and exact removed branch. Check all entries for live custody and retain name lock. Version 1 alone cannot qualify this branch.
+Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Close the original reservation or settle the scoped publisher departure, verify every affected entry's disposition and retain the name lock.
 
 Pre: g_publisher_remove
 
 ### t19_claimpending_left_publisher_remove
 
-Source M73-T19. Verify G3/G11 and exact removed branch. Check all entries for live custody and retain name lock. Version 1 alone cannot qualify this branch.
+Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Close the original reservation or settle the scoped publisher departure, verify every affected entry's disposition and retain the name lock.
 
 Pre: g_publisher_remove
 
 ### t19_claimed_left_publisher_remove
 
-Source M73-T19. Verify G3/G11 and exact removed branch. Check all entries for live custody and retain name lock. Version 1 alone cannot qualify this branch.
+Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Record the affected entry dispositions for the scoped publisher departure and retain the name lock.
 
 Pre: g_publisher_remove
 
@@ -959,13 +980,13 @@ Pre: g_publisher_move
 
 ### t23_reviewing_withdrawn_withdraw_entry
 
-Source M73-T23. Verify G9 and exact whole-entry scope, including prior offering when present. D-120 abandons this unlisted candidate and any separately verified prior scope.
+Source M73-T23. Verify G9 and the original whole-entry withdrawal receipt, including the review disposition and independently verified prior offering withdrawal or absent history. D-120 enters Withdrawn after the exact candidate cancellation and all required readbacks.
 
 Pre: g_withdraw_entry
 
 ### t23_accepted_withdrawn_withdraw_entry
 
-Source M73-T23. Verify G9 and exact whole-entry scope, including prior offering when present. D-120 abandons this unlisted candidate and any separately verified prior scope.
+Source M73-T23. Verify G9 and the original whole-entry withdrawal receipt, including the review disposition and independently verified prior offering withdrawal or absent history. D-120 enters Withdrawn after the exact candidate cancellation and all required readbacks.
 
 Pre: g_withdraw_entry
 
@@ -983,13 +1004,13 @@ Pre: g_prior_advisory
 
 ### t24_reviewing_reviewing_prior_block
 
-Source M73-T24. Verify G9 on the exact earlier Listed or Advisory offering. Stop serving it and hold replacement publication until qualified restoration.
+Source M73-T24. Verify G9 on the exact earlier Listed or Advisory offering. Stop serving it and keep its block when any independent fixed replacement qualifies under G8.
 
 Pre: g_prior_block
 
 ### t24_accepted_accepted_prior_block
 
-Source M73-T24. Verify G9 on the exact earlier Listed or Advisory offering. Stop serving it and hold replacement publication until qualified restoration.
+Source M73-T24. Verify G9 on the exact earlier Listed or Advisory offering. Stop serving it and keep its block when any independent fixed replacement qualifies under G8.
 
 Pre: g_prior_block
 

@@ -10,6 +10,10 @@ enum Reservation { Free, OtherClaim, Unverified }
 enum Offering { Absent, Current, Advisory, Blocked, Withdrawn }
 enum StatusChange { Advise, Block, Restore }
 enum WithdrawalScope { CandidateOnly, WholeEntry, Other }
+enum ReviewCustody { ExactSettlement, ExactTransfer, Unsettled, Foreign, Unknown }
+enum CancellationReceipt { Absent, Original }
+enum VersionBinding { ExactSame, ExactDistinct, Wrong, Unknown }
+enum ServingAuthority { Active, ExactVoluntaryLeftContinuation, RawLeft, Wrong, Unknown }
 enum Occurrence { Fresh, ExactReplay, ContentConflict }
 enum Decision { Record, Refuse, Hold, Replay }
 enum PublisherProof { QualifiedOriginal, PairOnly, Unavailable }
@@ -19,6 +23,43 @@ record Edge {
   source: Phase;
   target: Phase;
   rule: Rule;
+}
+
+record WithdrawalState {
+  phase: Phase;
+  offering: Offering;
+  receipt: CancellationReceipt;
+}
+
+record WithdrawalEvidence {
+  occurrence: Occurrence;
+  // Original request, entry and selected candidate at the exact attempt.
+  original: Evidence;
+  authority: Evidence;
+  currentRevision: Evidence;
+  // Exact protected prior offering and status revision, or verified absence.
+  priorStatus: Evidence;
+  // Complete candidate history and applicable prior-version digest history.
+  listingHistory: Evidence;
+  // Independently applied withdrawal of the exact prior when whole-entry scope includes it.
+  priorWithdrawal: Evidence;
+  // Same review identity and round, with linked terminal settlement or protected
+  // custody transfer retaining every outstanding posting/finding obligation.
+  reviewCustody: ReviewCustody;
+  targetScope: WithdrawalScope;
+}
+
+record WithdrawalResult {
+  decision: Decision;
+  next: WithdrawalState;
+  committedCancellation: Boolean;
+}
+
+record PublicationResult {
+  decision: Decision;
+  nextPhase: Phase;
+  currentOffering: Offering;
+  retainedPriorStatus: Offering;
 }
 
 function phases using v(): Sequence<Phase>[11, 11] pure {
@@ -134,18 +175,41 @@ function qualifyReview using v(exactPin: Evidence, activeOwner: Evidence, indepe
   else Decision::Refuse
 }
 
-function publish using v(phase: Phase, prior: Offering, exactReview: Evidence,
-                         activeOwner: Evidence, indexReadback: Evidence): Decision pure {
-  if phase != Phase::Accepted or prior = Offering::Blocked or prior = Offering::Withdrawn then Decision::Refuse
-  else if exactReview = Evidence::Unknown or activeOwner = Evidence::Unknown
+function publicationDecision using v(phase: Phase, prior: Offering, version: VersionBinding,
+                                     candidateStatus: Offering, exactReview: Evidence,
+                                     activeOwner: Evidence, history: Evidence, indexReadback: Evidence): Decision pure {
+  if phase != Phase::Accepted or version = VersionBinding::Wrong then Decision::Refuse
+  else if version = VersionBinding::Unknown or exactReview = Evidence::Unknown
+    or activeOwner = Evidence::Unknown or history = Evidence::Unknown
     or indexReadback = Evidence::Unknown then Decision::Hold
-  else if exactReview = Evidence::Verified and activeOwner = Evidence::Verified
-    and indexReadback = Evidence::Verified then Decision::Record else Decision::Refuse
+  else if exactReview != Evidence::Verified or activeOwner != Evidence::Verified
+    or history != Evidence::Verified or indexReadback != Evidence::Verified then Decision::Refuse
+  else if candidateStatus != Offering::Current and candidateStatus != Offering::Advisory then Decision::Refuse
+  else if version = VersionBinding::ExactSame and prior != candidateStatus then Decision::Refuse
+  else Decision::Record
 }
 
-function mayServe using v(offering: Offering, exactListed: Evidence, activeOwner: Evidence): Boolean pure {
+// ExactDistinct authenticates the full independent version/digest identity and the
+// checked candidate status. Publication preserves any disposition on the older identity.
+function publish using v(phase: Phase, prior: Offering, version: VersionBinding,
+                         candidateStatus: Offering, exactReview: Evidence, activeOwner: Evidence,
+                         history: Evidence, indexReadback: Evidence): PublicationResult pure {
+  let decision: Decision = publicationDecision(phase, prior, version, candidateStatus,
+    exactReview, activeOwner, history, indexReadback) in
+  PublicationResult {
+    decision: decision,
+    nextPhase: if decision = Decision::Record then Phase::Listed else phase,
+    currentOffering: if decision = Decision::Record then candidateStatus else prior,
+    retainedPriorStatus: prior
+  }
+}
+
+// The continuation arm represents a separately qualified exact old offering under
+// an explicit voluntary-left rule. It is only a serving readback after listing.
+function mayServe using v(offering: Offering, exactListed: Evidence, owner: ServingAuthority): Boolean pure {
   (offering = Offering::Current or offering = Offering::Advisory)
-    and exactListed = Evidence::Verified and activeOwner = Evidence::Verified
+    and exactListed = Evidence::Verified
+    and (owner = ServingAuthority::Active or owner = ServingAuthority::ExactVoluntaryLeftContinuation)
 }
 
 function earlierStatus using v(prior: Offering, change: StatusChange, exactOriginal: Evidence,
@@ -159,20 +223,57 @@ function earlierStatus using v(prior: Offering, change: StatusChange, exactOrigi
   else prior
 }
 
-function withdraw using v(original: Evidence, authority: Evidence, fullHistory: Evidence,
-                           targetScope: WithdrawalScope, priorIncluded: Evidence, prior: Offering): Decision pure {
-  if targetScope = WithdrawalScope::Other then Decision::Refuse
-  else if original = Evidence::Unknown or authority = Evidence::Unknown or fullHistory = Evidence::Unknown
-    or (targetScope = WithdrawalScope::WholeEntry and prior != Offering::Absent
-      and priorIncluded = Evidence::Unknown) then Decision::Hold
-  else if original != Evidence::Verified or authority != Evidence::Verified or fullHistory != Evidence::Verified
-    or (targetScope = WithdrawalScope::WholeEntry and prior != Offering::Absent
-      and priorIncluded != Evidence::Verified) then Decision::Refuse
+function offeringExists using v(offering: Offering): Boolean pure {
+  offering = Offering::Current or offering = Offering::Advisory or offering = Offering::Blocked
+}
+
+function freshWithdrawalDecision using v(state: WithdrawalState, input: WithdrawalEvidence): Decision pure {
+  let closePrior: Boolean = input.targetScope = WithdrawalScope::WholeEntry and offeringExists(state.offering) in
+  if state.receipt = CancellationReceipt::Original
+    or (state.phase != Phase::Reviewing and state.phase != Phase::Accepted)
+    or input.targetScope = WithdrawalScope::Other then Decision::Refuse
+  else if input.authority = Evidence::Unknown or input.currentRevision = Evidence::Unknown
+    or input.priorStatus = Evidence::Unknown or input.listingHistory = Evidence::Unknown
+    or input.reviewCustody = ReviewCustody::Unknown or input.reviewCustody = ReviewCustody::Unsettled
+    or (closePrior and input.priorWithdrawal = Evidence::Unknown) then Decision::Hold
+  else if input.authority != Evidence::Verified or input.currentRevision != Evidence::Verified
+    or input.priorStatus != Evidence::Verified or input.listingHistory != Evidence::Verified
+    or input.reviewCustody = ReviewCustody::Foreign
+    or (input.targetScope = WithdrawalScope::CandidateOnly and not offeringExists(state.offering))
+    or (closePrior and input.priorWithdrawal != Evidence::Verified) then Decision::Refuse
   else Decision::Record
 }
 
-function offeringAfterWithdraw using v(decision: Decision, targetScope: WithdrawalScope, prior: Offering): Offering pure {
-  if decision = Decision::Record and targetScope = WithdrawalScope::WholeEntry then Offering::Withdrawn else prior
+function withdrawalDecision using v(state: WithdrawalState, input: WithdrawalEvidence): Decision pure {
+  if input.original != Evidence::Verified then conjunct(input.original, Evidence::Verified)
+  else if input.occurrence = Occurrence::ContentConflict then Decision::Refuse
+  else if input.occurrence = Occurrence::ExactReplay then
+    if state.receipt = CancellationReceipt::Original then Decision::Replay else Decision::Hold
+  else freshWithdrawalDecision(state, input)
+}
+
+function candidateWithdrawalPhase using v(offering: Offering): Phase pure {
+  if offering = Offering::Current then Phase::Listed
+  else if offering = Offering::Advisory then Phase::Advisory
+  else Phase::Blocked
+}
+
+// T23 projects the whole-entry disposition after any exact prior withdrawal and
+// review custody are proved. T26 projects the unchanged original offering.
+function withdraw using v(state: WithdrawalState, input: WithdrawalEvidence): WithdrawalResult pure {
+  let decision: Decision = withdrawalDecision(state, input) in
+  let wholeEntry: Boolean = input.targetScope = WithdrawalScope::WholeEntry in
+  if decision != Decision::Record then
+    WithdrawalResult {decision: decision, next: state, committedCancellation: false}
+  else WithdrawalResult {
+    decision: Decision::Record,
+    next: WithdrawalState {
+      phase: if wholeEntry then Phase::Withdrawn else candidateWithdrawalPhase(state.offering),
+      offering: if wholeEntry and offeringExists(state.offering) then Offering::Withdrawn else state.offering,
+      receipt: CancellationReceipt::Original
+    },
+    committedCancellation: true
+  }
 }
 
 function applyOccurrence using v(authenticated: Evidence, occurrence: Occurrence, currentRevision: Evidence): Decision pure {
@@ -182,10 +283,174 @@ function applyOccurrence using v(authenticated: Evidence, occurrence: Occurrence
   else conjunct(currentRevision, Evidence::Verified)
 }
 
+function checkPublication using v(): Boolean pure {
+  let proofs: Sequence<Evidence>[3, 3] = sequence[Evidence::Verified, Evidence::Wrong, Evidence::Unknown] in
+  let statuses: Sequence<Offering>[5, 5] = sequence[Offering::Absent, Offering::Current,
+    Offering::Advisory, Offering::Blocked, Offering::Withdrawn] in
+  let versions: Sequence<VersionBinding>[4, 4] = sequence[VersionBinding::ExactSame,
+    VersionBinding::ExactDistinct, VersionBinding::Wrong, VersionBinding::Unknown] in
+  let servingAuthorities: Sequence<ServingAuthority>[5, 5] = sequence[ServingAuthority::Active,
+    ServingAuthority::ExactVoluntaryLeftContinuation, ServingAuthority::RawLeft,
+    ServingAuthority::Wrong, ServingAuthority::Unknown] in
+  let good: Evidence = Evidence::Verified in
+  let before: Offering = Offering::Blocked in
+  let fixed: PublicationResult = publish(Phase::Accepted, before, VersionBinding::ExactDistinct,
+    Offering::Current, good, good, good, good) in
+  let lifted: Offering = earlierStatus(before, StatusChange::Restore, good, good, good) in
+  (forall(phase in phases(): forall(prior in statuses: forall(version in versions:
+    forall(candidate in statuses:
+      let outcome: PublicationResult = publish(phase, prior, version, candidate, good, good, good, good) in
+      let admitted: Boolean = phase = Phase::Accepted
+        and (candidate = Offering::Current or candidate = Offering::Advisory)
+        and (version = VersionBinding::ExactDistinct
+          or (version = VersionBinding::ExactSame and candidate = prior)) in
+      (outcome.decision = Decision::Record) = admitted
+        and outcome.retainedPriorStatus = prior
+        and outcome.currentOffering = (if admitted then candidate else prior)
+        and (if admitted then outcome.nextPhase = Phase::Listed
+          and exists(edge in edges(): edge.source = phase and edge.target = outcome.nextPhase and edge.rule = Rule::Publish)
+          else outcome.nextPhase = phase))))))
+  and (forall(review in proofs: forall(owner in proofs: forall(history in proofs: forall(index in proofs:
+    let outcome: PublicationResult = publish(Phase::Accepted, before, VersionBinding::ExactDistinct,
+      Offering::Current, review, owner, history, index) in
+    let admitted: Boolean = review = good and owner = good and history = good and index = good in
+    (outcome.decision = Decision::Record) = admitted
+      and outcome.retainedPriorStatus = before
+      and outcome.currentOffering = (if admitted then Offering::Current else before))))))
+  and (forall(status in statuses: forall(listing in proofs: forall(owner in servingAuthorities:
+    mayServe(status, listing, owner)
+      = ((status = Offering::Current or status = Offering::Advisory) and listing = good
+        and (owner = ServingAuthority::Active or owner = ServingAuthority::ExactVoluntaryLeftContinuation))))))
+  and fixed.decision = Decision::Record
+  and fixed.currentOffering = Offering::Current and fixed.retainedPriorStatus = Offering::Blocked
+  and not mayServe(fixed.retainedPriorStatus, good, ServingAuthority::Active)
+  and publicationDecision(Phase::Accepted, before, VersionBinding::ExactSame,
+    Offering::Current, good, good, good, good) = Decision::Refuse
+  and publicationDecision(Phase::Accepted, lifted, VersionBinding::ExactSame,
+    Offering::Current, good, good, good, good) = Decision::Record
+  and publicationDecision(Phase::Accepted, before, VersionBinding::Unknown,
+    Offering::Current, good, good, good, good) = Decision::Hold
+}
+
+function untouched using v(state: WithdrawalState, outcome: WithdrawalResult): Boolean pure {
+  not outcome.committedCancellation and outcome.next.phase = state.phase
+    and outcome.next.offering = state.offering and outcome.next.receipt = state.receipt
+}
+
+function checkWithdrawalProjection using v(): Boolean pure {
+  let statuses: Sequence<Offering>[5, 5] = sequence[Offering::Absent, Offering::Current,
+    Offering::Advisory, Offering::Blocked, Offering::Withdrawn] in
+  let scopes: Sequence<WithdrawalScope>[3, 3] = sequence[WithdrawalScope::CandidateOnly,
+    WithdrawalScope::WholeEntry, WithdrawalScope::Other] in
+  let custodyStates: Sequence<ReviewCustody>[5, 5] = sequence[ReviewCustody::ExactSettlement,
+    ReviewCustody::ExactTransfer, ReviewCustody::Unsettled, ReviewCustody::Foreign, ReviewCustody::Unknown] in
+  let good: Evidence = Evidence::Verified in
+  forall(phase in phases(): forall(prior in statuses: forall(targetScope in scopes: forall(custody in custodyStates:
+    let state: WithdrawalState = WithdrawalState {
+      phase: phase, offering: prior, receipt: CancellationReceipt::Absent
+    } in
+    let input: WithdrawalEvidence = WithdrawalEvidence {
+      occurrence: Occurrence::Fresh, original: good, authority: good, currentRevision: good,
+      priorStatus: good, listingHistory: good, priorWithdrawal: good, reviewCustody: custody, targetScope: targetScope
+    } in
+    let outcome: WithdrawalResult = withdraw(state, input) in
+    let admitted: Boolean = (phase = Phase::Reviewing or phase = Phase::Accepted)
+      and (custody = ReviewCustody::ExactSettlement or custody = ReviewCustody::ExactTransfer)
+      and (targetScope = WithdrawalScope::WholeEntry or (targetScope = WithdrawalScope::CandidateOnly
+        and (prior = Offering::Current or prior = Offering::Advisory or prior = Offering::Blocked))) in
+    let projectedPhase: Phase = if targetScope = WithdrawalScope::WholeEntry then Phase::Withdrawn
+      else if prior = Offering::Current then Phase::Listed
+      else if prior = Offering::Advisory then Phase::Advisory else Phase::Blocked in
+    let projectedOffering: Offering = if targetScope = WithdrawalScope::WholeEntry
+      and (prior = Offering::Current or prior = Offering::Advisory or prior = Offering::Blocked)
+      then Offering::Withdrawn else prior in
+    let rule: Rule = if targetScope = WithdrawalScope::WholeEntry then Rule::WithdrawEntry
+      else if prior = Offering::Current then Rule::WithdrawCandidateListed
+      else if prior = Offering::Advisory then Rule::WithdrawCandidateAdvisory
+      else Rule::WithdrawCandidateBlocked in
+    (outcome.decision = Decision::Record) = admitted
+      and (if admitted then outcome.committedCancellation and outcome.next.receipt = CancellationReceipt::Original
+        and outcome.next.phase = projectedPhase and outcome.next.offering = projectedOffering
+        and exists(edge in edges(): edge.source = state.phase and edge.target = outcome.next.phase and edge.rule = rule)
+        else untouched(state, outcome))))))
+}
+
+function checkWithdrawalEvidence using v(): Boolean pure {
+  let proofs: Sequence<Evidence>[3, 3] = sequence[Evidence::Verified, Evidence::Wrong, Evidence::Unknown] in
+  let good: Evidence = Evidence::Verified in
+  let state: WithdrawalState = WithdrawalState {
+    phase: Phase::Accepted, offering: Offering::Blocked, receipt: CancellationReceipt::Absent
+  } in
+  forall(original in proofs: forall(authority in proofs: forall(revision in proofs:
+    forall(status in proofs: forall(history in proofs: forall(prior in proofs:
+      let input: WithdrawalEvidence = WithdrawalEvidence {
+        occurrence: Occurrence::Fresh, original: original, authority: authority, currentRevision: revision,
+        priorStatus: status, listingHistory: history, priorWithdrawal: prior,
+        reviewCustody: ReviewCustody::ExactSettlement, targetScope: WithdrawalScope::WholeEntry
+      } in
+      let outcome: WithdrawalResult = withdraw(state, input) in
+      let expected: Decision = if original = Evidence::Wrong then Decision::Refuse
+        else if original = Evidence::Unknown or authority = Evidence::Unknown or revision = Evidence::Unknown
+          or status = Evidence::Unknown or history = Evidence::Unknown or prior = Evidence::Unknown then Decision::Hold
+        else if original = good and authority = good and revision = good
+          and status = good and history = good and prior = good then Decision::Record else Decision::Refuse in
+      outcome.decision = expected
+        and (if expected = Decision::Record then outcome.committedCancellation else untouched(state, outcome))))))))
+}
+
+function checkD120 using v(): Boolean pure {
+  let good: Evidence = Evidence::Verified in
+  let missing: Evidence = Evidence::Unknown in
+  let state: WithdrawalState = WithdrawalState {
+    phase: Phase::Accepted, offering: Offering::Blocked, receipt: CancellationReceipt::Absent
+  } in
+  let initial: WithdrawalEvidence = WithdrawalEvidence {
+    occurrence: Occurrence::Fresh, original: good, authority: good, currentRevision: good,
+    priorStatus: good, listingHistory: good, priorWithdrawal: missing,
+    reviewCustody: ReviewCustody::ExactTransfer, targetScope: WithdrawalScope::CandidateOnly
+  } in
+  let replayInput: WithdrawalEvidence = WithdrawalEvidence {
+    occurrence: Occurrence::ExactReplay, original: good, authority: missing, currentRevision: missing,
+    priorStatus: missing, listingHistory: missing, priorWithdrawal: missing,
+    reviewCustody: ReviewCustody::Unknown, targetScope: WithdrawalScope::CandidateOnly
+  } in
+  let stale: WithdrawalEvidence = WithdrawalEvidence {
+    occurrence: Occurrence::Fresh, original: good, authority: good, currentRevision: Evidence::Wrong,
+    priorStatus: good, listingHistory: good, priorWithdrawal: good,
+    reviewCustody: ReviewCustody::ExactTransfer, targetScope: WithdrawalScope::CandidateOnly
+  } in
+  let unsettled: WithdrawalEvidence = WithdrawalEvidence {
+    occurrence: Occurrence::Fresh, original: good, authority: good, currentRevision: good,
+    priorStatus: good, listingHistory: good, priorWithdrawal: good,
+    reviewCustody: ReviewCustody::Unsettled, targetScope: WithdrawalScope::WholeEntry
+  } in
+  let collision: WithdrawalEvidence = WithdrawalEvidence {
+    occurrence: Occurrence::ContentConflict, original: good, authority: good, currentRevision: good,
+    priorStatus: good, listingHistory: good, priorWithdrawal: good,
+    reviewCustody: ReviewCustody::ExactTransfer, targetScope: WithdrawalScope::CandidateOnly
+  } in
+  let committed: WithdrawalResult = withdraw(state, initial) in
+  let replayed: WithdrawalResult = withdraw(committed.next, replayInput) in
+  let freshDuplicate: WithdrawalResult = withdraw(committed.next, initial) in
+  let wrongRevision: WithdrawalResult = withdraw(state, stale) in
+  let pendingCustody: WithdrawalResult = withdraw(state, unsettled) in
+  let conflictingReplay: WithdrawalResult = withdraw(committed.next, collision) in
+  checkWithdrawalProjection() and checkWithdrawalEvidence()
+  and committed.decision = Decision::Record and committed.committedCancellation
+  and committed.next.phase = Phase::Blocked and committed.next.offering = Offering::Blocked
+  and publicationDecision(committed.next.phase, committed.next.offering, VersionBinding::ExactDistinct,
+    Offering::Current, good, good, good, good) = Decision::Refuse
+  and replayed.decision = Decision::Replay and untouched(committed.next, replayed)
+  and replayed.next.receipt = CancellationReceipt::Original
+  and withdrawalDecision(state, replayInput) = Decision::Hold
+  and freshDuplicate.decision = Decision::Refuse and untouched(committed.next, freshDuplicate)
+  and conflictingReplay.decision = Decision::Refuse and untouched(committed.next, conflictingReplay)
+  and wrongRevision.decision = Decision::Refuse and untouched(state, wrongRevision)
+  and pendingCustody.decision = Decision::Hold and untouched(state, pendingCustody)
+}
+
 function checkM73 using v(): Boolean pure {
   let proofValues: Sequence<Evidence>[3, 3] = sequence[Evidence::Verified, Evidence::Wrong, Evidence::Unknown] in
-  let offerValues: Sequence<Offering>[5, 5] = sequence[Offering::Absent, Offering::Current,
-    Offering::Advisory, Offering::Blocked, Offering::Withdrawn] in
   let good: Evidence = Evidence::Verified in
   let wrong: Evidence = Evidence::Wrong in
   let missing: Evidence = Evidence::Unknown in
@@ -207,31 +472,14 @@ function checkM73 using v(): Boolean pure {
   and (forall(pin in proofValues: forall(owner in proofValues: forall(review in proofValues: forall(native in proofValues:
     (qualifyReview(pin, owner, review, native) = Decision::Record)
       = (pin = good and owner = good and review = good and native = good))))))
-  and (forall(phase in phases(): forall(prior in offerValues: forall(review in proofValues: forall(owner in proofValues:
-    forall(readback in proofValues:
-      (publish(phase, prior, review, owner, readback) = Decision::Record)
-        = (phase = Phase::Accepted and prior != Offering::Blocked and prior != Offering::Withdrawn
-          and review = good and owner = good and readback = good)))))))
-  and (forall(offer in offerValues: forall(listing in proofValues: forall(owner in proofValues:
-    mayServe(offer, listing, owner)
-      = ((offer = Offering::Current or offer = Offering::Advisory) and listing = good and owner = good)))))
+  and checkPublication()
   and earlierStatus(Offering::Blocked, StatusChange::Advise, good, good, good) = Offering::Blocked
   and earlierStatus(Offering::Current, StatusChange::Block, good, missing, good) = Offering::Blocked
   and earlierStatus(Offering::Current, StatusChange::Block, wrong, good, good) = Offering::Current
   and (forall(lift in proofValues: forall(owner in proofValues:
     (earlierStatus(Offering::Blocked, StatusChange::Restore, good, lift, owner) = Offering::Current)
       = (lift = good and owner = good))))
-  and (forall(original in proofValues: forall(authority in proofValues: forall(history in proofValues:
-    forall(priorProof in proofValues: forall(prior in offerValues:
-      (withdraw(original, authority, history, WithdrawalScope::WholeEntry, priorProof, prior) = Decision::Record)
-        = (original = good and authority = good and history = good
-          and (prior = Offering::Absent or priorProof = good))))))))
-  and withdraw(wrong, good, good, WithdrawalScope::CandidateOnly, good, Offering::Current) = Decision::Refuse
-  and withdraw(good, good, missing, WithdrawalScope::WholeEntry, good, Offering::Absent) = Decision::Hold
-  and withdraw(good, good, good, WithdrawalScope::Other, good, Offering::Current) = Decision::Refuse
-  and offeringAfterWithdraw(Decision::Record, WithdrawalScope::CandidateOnly, Offering::Blocked) = Offering::Blocked
-  and offeringAfterWithdraw(Decision::Refuse, WithdrawalScope::WholeEntry, Offering::Advisory) = Offering::Advisory
-  and offeringAfterWithdraw(Decision::Record, WithdrawalScope::WholeEntry, Offering::Current) = Offering::Withdrawn
+  and checkD120()
   and applyOccurrence(good, Occurrence::ExactReplay, missing) = Decision::Replay
   and applyOccurrence(good, Occurrence::ContentConflict, good) = Decision::Refuse
   and applyOccurrence(good, Occurrence::Fresh, wrong) = Decision::Refuse

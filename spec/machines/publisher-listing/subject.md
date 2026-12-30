@@ -25,6 +25,7 @@ Resolving a value uses the issuing authority and immutable revision. The common 
 | expected_claim_revision | JsonObject | 0..1 | |
 | current_publisher_binding | JsonObject | 0..1 | |
 | claim_record | JsonObject | 0..1 | |
+| publisher_disposition | JsonObject | 0..1 | |
 | catalogue_entry | JsonObject | 0..1 | |
 | expected_entry_revision | JsonObject | 0..1 | |
 | entry_candidate | JsonObject | 0..1 | |
@@ -32,6 +33,7 @@ Resolving a value uses the issuing authority and immutable revision. The common 
 | current_review_subject | JsonObject | 0..1 | |
 | accepted_review | JsonObject | 0..1 | |
 | current_offering | JsonObject | 0..1 | |
+| continuing_offering_authority | JsonObject | 0..1 | |
 | offering_status | String | 0..1 | |
 | offering_status_revision | JsonObject | 0..1 | |
 | catalogue_commit | JsonObject | 0..1 | |
