@@ -15,7 +15,7 @@ relationships:
 
 ## Description
 
-M73 governs one publisher claim and the lifecycle of each catalogue entry bound to it. The authority is `agent-plugins`. The machine uses the factory operating contract at `aba3ce767b18eb268c1bbbb18876d9297d0da7a9`, the SWM-1545 types at `e8dc67c2fc852e5a40e6972e90e30474cb48d043`, and event catalogue SWM-1546 at `2eecbff6db976150f3b9d2fe41516497de99a4c3`. [M73](ix://agent-ix/agent-plugins/M73) and [subject](ix://agent-ix/agent-plugins/subject_m73) define the typed projection.
+M73 governs one publisher claim and the lifecycle of each catalogue entry bound to it. The authority is `agent-plugins`. The machine uses the factory operating contract at `aba3ce767b18eb268c1bbbb18876d9297d0da7a9`, the SWM-1545 types at `e8dc67c2fc852e5a40e6972e90e30474cb48d043`, and event catalogue SWM-1546 at `cd1cee9331329fbda2945eda0a3e3c216cd04d75`. [M73](ix://agent-ix/agent-plugins/M73) and [subject](ix://agent-ix/agent-plugins/subject_m73) define the typed projection.
 
 ## Identity and custody
 
@@ -43,7 +43,7 @@ M73 governs one publisher claim and the lifecycle of each catalogue entry bound 
 stateDiagram-v2
     [*] --> Proposed: E294 bound reservation
     Proposed --> ClaimPending: E001 verified ownership
-    ClaimPending --> Claimed: E001 claim recorded
+    ClaimPending --> Claimed: E295 activated or E001 claim recorded
     ClaimPending --> Proposed: E001 claim refused
     Claimed --> Reviewing: E296 exact submission
     Reviewing --> Accepted: E297 qualified acceptance
@@ -65,7 +65,7 @@ stateDiagram-v2
     Accepted --> Withdrawn: E299 D-120
     Proposed --> Left: E001 exact removal
     ClaimPending --> Left: E001 exact removal
-    Claimed --> Left: E001 exact removal
+    Claimed --> Left: E295 removed or E001 exact removal
     Withdrawn --> [*]
     Left --> [*]
 ```
@@ -100,7 +100,7 @@ A state change below applies only after qualified evidence. Refusals and holds h
 | T02 | Absent → Absent | E294, G1 false/unknown | Refuse a known competing claim; hold an unreadable reservation. No extra claim. |
 | T03 | Proposed → ClaimPending | E001, G2 | Bind exact verified ownership proof. |
 | T04 | Proposed → Proposed | E001, G2 false/unknown | Record missing or wrong proof. |
-| T05 | ClaimPending → Claimed | E001 publisher disposition `claim_recorded`, G3 | Confirm active publisher record, bound catalogue/index commit and permanent owner identity. |
+| T05 | ClaimPending → Claimed | E295 v2 `activated` or E001 publisher disposition `claim_recorded`, G3 | Confirm absence of prior ownership, the active publisher record, the bound catalogue/index commit and permanent owner identity. |
 | T06 | ClaimPending → Proposed | E001 publisher disposition `claim_refused`, G3 | Record exact refusal evidence and reason, keep the candidate context. A proved refusal carries no owner write. |
 | T07 | Claimed → Reviewing | E296, G4/G5 | Pin exact candidate and request the owning review effect. |
 | T08 | Claimed → Claimed | E296, G4/G5 false/unknown | Refuse wrong publisher/revision/scope, or hold a missing proof, without issuing a review request. |
@@ -114,9 +114,9 @@ A state change below applies only after qualified evidence. Refusals and holds h
 | T16 | Listed or Advisory → Blocked | E299 blocked, G9 | Stop serving that offering and keep its record. |
 | T17 | Advisory or Blocked → Listed | E299 restored, G9/G10/G11 | Restore exact eligible offering after lift. |
 | T18 | Listed, Advisory or Blocked → Withdrawn | E299 withdrawn, G9 | Remove eligibility for the exact original offering, retain all history, names and digests. |
-| T19 | Proposed, ClaimPending or Claimed → Left | E001 publisher disposition `removed`, G3/G11 | Close reservation or mark the authoritative publisher record left. Verify the recorded custody outcome for each affected entry. |
-| T20 | Claimed, Listed, Advisory, Blocked or Reviewing → same phase, Accepted → Reviewing | E295 plus publisher disposition `source_moved`, G3/G11 | Reconcile the exact same-account move. The claim-only row changes publisher custody without creating an entry or review. A changed binding invalidates an in-flight acceptance and returns that candidate to Reviewing for a fresh exact pin and review. An existing offering retains its verified status. |
-| T21 | Any recorded state → same | Authenticated exact replay, identity collision or stale revision | Replay original disposition without effects. Refuse content collision/stale attempt; hold unreadable original. |
+| T19 | Proposed, ClaimPending or Claimed → Left | E001 publisher disposition `removed`, or E295 v2 `removed` for Claimed, G3/G11 | Close reservation or mark the authoritative publisher record left. The E295 path requires a prior active owner. Verify the recorded custody outcome for each affected entry. |
+| T20 | Claimed, Listed, Advisory, Blocked or Reviewing → same phase, Accepted → Reviewing | E295 v2 `changed` or qualified v1 pair, each joined to publisher disposition `source_moved`, G3/G11 | Reconcile the exact same-account move. The claim-only row changes publisher custody without creating an entry or review. A changed binding invalidates an in-flight acceptance and returns that candidate to Reviewing for a fresh exact pin and review. An existing offering retains its verified status. |
+| T21 | Any recorded state → same | Authenticated exact replay, second observation of the same protected publisher outcome, identity collision or stale revision | Return the committed disposition and preserve the original ingress record of each qualified observation. Refuse different content under the same issuer-qualified occurrence or a stale attempt whose outcome cannot qualify. Hold unreadable original evidence. |
 | T22 | Withdrawn or Left → same | Fresh input of any kind | Refuse terminal mutation. A distinct subject must pass independent reservation checks including permanent claim history. |
 | T23 | Reviewing or Accepted → Withdrawn | E299 withdrawn, G9, D-120 | Verify the whole-entry withdrawal receipt. Preserve the original review disposition and the cancelled candidate. Where an earlier version is offered, verify its separate withdrawal and full digest history before entering Withdrawn. |
 | T24 | Reviewing or Accepted → same phase | E299 advisory, blocked or restored covering exact earlier offering, G9 and G10/G11 as applicable | Apply T15–T17 to the retained offering and preserve the replacement candidate. A fixed replacement follows its own publication checks and preserves the predecessor's status. |
@@ -137,7 +137,13 @@ Use the common decision, intent, receipt and process-move sequence for these eff
 
 ## Publisher decision evidence
 
-Current [E295](ix://agent-ix/agent-plugins/E295) version 1 carries `previous_owner:Principal` and `current_owner:Principal`. Use that qualified pair alongside the original same-account repository-move readback. For first activation, refusal and removal, the catalogue controller supplies its protected branch record and original E001 through [publisher decision readback](publisher-disposition.md). No synthetic owner value is needed. An E295 pair without its original branch proof yields `publisher_disposition_unbound`. The canonical E295 fields and version are preserved.
+[E295](ix://agent-ix/agent-plugins/E295) v2 binds the exact `claim`, `claim_revision`, protected `request`, and nonempty `evidence` to one closed arm: `activated` (current owner), `changed` (both owners), or `removed` (previous owner). Validate the original wire version, maintainer authority and [publisher decision readback](publisher-disposition.md) before selecting a transition. A missing authoritative disposition yields `publisher_disposition_unbound`. The v1 principal pair retains its original meaning and can corroborate only an independently verified same-account move.
+
+Claims refused before activation use E001 `claim_refused`. A proposal withdrawn before activation uses literal E001 `removed`, with a verified reservation cancellation and absence of prior ownership selecting the preactivation branch. E295 v2 `removed` requires a prior active owner and settled offering custody. Activation and active departure can also be observed through original E001 readback.
+
+E001 and E295 use one atomic compare-and-record operation keyed by the exact claim, committed decision revision and protected request. The winning transaction records the original protected outcome, the local projection and the qualified ingress together. Racing first observations compare the same protected record revision. The loser rereads the committed outcome and compares the new revision before recording its ingress. A different qualified observation of the same protected outcome returns that projection without advancing the claim or repeating the mutation.
+
+Identify an ingress by its authenticated issuer and occurrence identifier. Keep its source kind, original schema version, disposition arm, exact binding and content under that identity. Exact delivery replay returns the original result. Reuse of the same issuer-qualified identity with conflicting content refuses and preserves the original record. A different issuer with the same raw occurrence number has a separate identity and must independently qualify.
 
 ## Events, clocks and scope
 
@@ -166,10 +172,10 @@ M73 has no clock. M68 owns the review duty, the shared M57 scheduler owns the ex
 
 The state graph and guarded paths cover all reviewed states, both D-120 exits, exact withdrawals and no-effect handling. The bounded model in `spec/formal/M73.fsl` checks graph reachability, nonterminal exits, finite evidence combinations and safety. It does not establish live provider capability, deployment compatibility, cross-owner registration or end-to-end qualification.
 
-Run `fsl check spec/formal/M73.fsl` and `fsl run spec/formal/M73.run.json` from the repository root. FSL 0.4.0 returns `true` for the 47-edge model. The bounded checks vary original review and publisher authority, exact candidate version and status, earlier offering condition, withdrawal scope, history and custody. They also exercise claim-only source movement, qualified voluntary departure, stale and unreadable evidence, and exact replay.
+Run `fsl check spec/formal/M73.fsl` and `fsl run spec/formal/M73.run.json` from the repository root. FSL 0.4.0 returns `true` for the 49-edge model. The bounded checks vary original review and publisher authority, exact candidate version and status, earlier offering condition, withdrawal scope, history and custody. They also exercise claim-only movement, qualified voluntary departure, both orders of racing E001 and E295 observations, exact and conflicting ingress replay, and stale and unreadable evidence.
 
 1. D-120 closes both Reviewing and Accepted under T23 with an exact whole-entry receipt. If an earlier offering should persist, T26 settles only the candidate and records the actual retained offering condition. The existing FR-003 version recorder needs a separate protected candidate-cancellation receipt to qualify an unpublished proposal. Unknown ownership or review custody holds.
-2. E295 version 1 stays canonical. Exact tagged publisher decisions are read from the original owning record and projected through E001. FR-001 voluntary departure retains only the evidenced prior offering scope. FR-003 status history remains independent of candidate acceptance and replacement.
+2. E295 v2 projects the three catalogue-defined protected publisher outcomes. Version 1 retains pair semantics and E001 retains the independent original decision path. FR-001 voluntary departure retains only the evidenced prior offering scope. FR-003 status history remains independent of candidate acceptance and replacement.
 3. Cross-owner code qualification remains for the catalogue adapter's M45 effect readbacks and the separate M74 release authorization. The published M45 sources define the review evidence, supersession and cancellation boundaries. M02 design decisions remain separate from the exact accepted catalogue candidate.
 
 ## Acceptance Criteria
