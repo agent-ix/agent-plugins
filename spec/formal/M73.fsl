@@ -4,7 +4,7 @@ language "ix:native" edition "1-draft";
 profile v = "filament.value.complete/v1";
 
 enum Phase { Unopened, Proposed, ClaimPending, Claimed, Reviewing, Accepted, Listed, Advisory, Blocked, Withdrawn, Left }
-enum Rule { ClaimCreate, ClaimProof, ClaimRecorded, ClaimRefused, Submit, ReviewAccept, ReviewRejectClaimed, ReviewRejectListed, ReviewRejectAdvisory, ReviewRejectBlocked, RevisionReplace, Publish, Advisory, Block, Restore, WithdrawListing, PublisherRemove, PublisherMove, WithdrawEntry, PriorAdvisory, PriorBlock, PriorRestore, WithdrawCandidateListed, WithdrawCandidateAdvisory, WithdrawCandidateBlocked }
+enum Rule { ClaimCreate, ClaimProof, ClaimRecorded, ClaimRecordedV2, ClaimRefused, Submit, ReviewAccept, ReviewRejectClaimed, ReviewRejectListed, ReviewRejectAdvisory, ReviewRejectBlocked, RevisionReplace, Publish, Advisory, Block, Restore, WithdrawListing, PublisherRemove, PublisherRemoveV2, PublisherMove, WithdrawEntry, PriorAdvisory, PriorBlock, PriorRestore, WithdrawCandidateListed, WithdrawCandidateAdvisory, WithdrawCandidateBlocked }
 enum Evidence { Verified, Wrong, Unknown }
 enum Reservation { Free, OtherClaim, Unverified }
 enum Offering { Absent, Current, Advisory, Blocked, Withdrawn }
@@ -19,6 +19,59 @@ enum Decision { Record, Refuse, Hold, Replay }
 enum PublisherProof { QualifiedOriginal, PairOnly, Unavailable }
 enum MoveAuthority { SameAccountProof, DifferentAccount, UnknownAccount }
 enum DepartureKind { ReservationCancellation, Voluntary, Involuntary, Unverified }
+enum PublisherWire { E001, E295V1, E295V2 }
+enum PublisherArm { Untagged, Activated, Changed, Removed, Refused, WithdrawnBeforeActivation }
+enum Owners { Neither, PreviousOnly, CurrentOnly, Both }
+enum PriorOwner { Absent, Active, Unknown }
+
+record PublisherKey {
+  claimId: Integer;
+  revision: Integer;
+  request: Integer;
+}
+
+record PublisherOperation {
+  operationKey: PublisherKey;
+  phase: Phase;
+  arm: PublisherArm;
+  priorOwner: PriorOwner;
+  moveAuthority: MoveAuthority;
+  newSourceProof: Evidence;
+  departure: DepartureKind;
+  offering: Offering;
+  offeringCustody: Evidence;
+}
+
+record PublisherFact {
+  wire: PublisherWire;
+  arm: PublisherArm;
+  owners: Owners;
+  operationKey: PublisherKey;
+  issuerId: Integer;
+  occurrence: Integer;
+  payloadIdentity: Integer;
+  ingressProof: Evidence;
+  hasEvidence: Boolean;
+  // Verifies the protected original scoped outcome and provider readback.
+  originalProof: Evidence;
+}
+
+// One protected operation transaction, with two representative ingress slots.
+// The committed outcome/projection and the winning ingress become visible together.
+record PublisherProjection {
+  phase: Phase;
+  operationKey: PublisherKey;
+  originalArm: PublisherArm;
+  storeRevision: Integer;
+  firstIngress: PublisherFact;
+  secondIngress: PublisherFact;
+}
+
+record PublisherResult {
+  decision: Decision;
+  projection: PublisherProjection;
+  committedProjection: Boolean;
+}
 
 record DepartureResult {
   decision: Decision;
@@ -74,11 +127,12 @@ function phases using v(): Sequence<Phase>[11, 11] pure {
   sequence[Phase::Unopened, Phase::Proposed, Phase::ClaimPending, Phase::Claimed, Phase::Reviewing, Phase::Accepted, Phase::Listed, Phase::Advisory, Phase::Blocked, Phase::Withdrawn, Phase::Left]
 }
 
-function edges using v(): Sequence<Edge>[47, 47] pure {
+function edges using v(): Sequence<Edge>[49, 49] pure {
   sequence[
     Edge {source: Phase::Unopened, target: Phase::Proposed, rule: Rule::ClaimCreate},
     Edge {source: Phase::Proposed, target: Phase::ClaimPending, rule: Rule::ClaimProof},
     Edge {source: Phase::ClaimPending, target: Phase::Claimed, rule: Rule::ClaimRecorded},
+    Edge {source: Phase::ClaimPending, target: Phase::Claimed, rule: Rule::ClaimRecordedV2},
     Edge {source: Phase::ClaimPending, target: Phase::Proposed, rule: Rule::ClaimRefused},
     Edge {source: Phase::Claimed, target: Phase::Reviewing, rule: Rule::Submit},
     Edge {source: Phase::Reviewing, target: Phase::Accepted, rule: Rule::ReviewAccept},
@@ -101,6 +155,7 @@ function edges using v(): Sequence<Edge>[47, 47] pure {
     Edge {source: Phase::Proposed, target: Phase::Left, rule: Rule::PublisherRemove},
     Edge {source: Phase::ClaimPending, target: Phase::Left, rule: Rule::PublisherRemove},
     Edge {source: Phase::Claimed, target: Phase::Left, rule: Rule::PublisherRemove},
+    Edge {source: Phase::Claimed, target: Phase::Left, rule: Rule::PublisherRemoveV2},
     Edge {source: Phase::Claimed, target: Phase::Claimed, rule: Rule::PublisherMove},
     Edge {source: Phase::Listed, target: Phase::Listed, rule: Rule::PublisherMove},
     Edge {source: Phase::Advisory, target: Phase::Advisory, rule: Rule::PublisherMove},
@@ -193,6 +248,117 @@ function depart using v(phase: Phase, kind: DepartureKind, prior: Offering,
         and (prior = Offering::Current or prior = Offering::Advisory)
       then ServingAuthority::ExactVoluntaryLeftContinuation else ServingAuthority::RawLeft
   }
+}
+
+function armOwners using v(arm: PublisherArm): Owners pure {
+  if arm = PublisherArm::Activated then Owners::CurrentOnly
+  else if arm = PublisherArm::Changed then Owners::Both
+  else if arm = PublisherArm::Removed then Owners::PreviousOnly
+  else Owners::Neither
+}
+
+function e001Arm using v(arm: PublisherArm): PublisherArm pure {
+  // The no-owner cancellation is a normalized branch of the E001 removed fact.
+  if arm = PublisherArm::WithdrawnBeforeActivation then PublisherArm::Removed else arm
+}
+
+// The common operation coordinates are normalized owning readback. This does
+// not add claim, revision or request fields to the legacy E295 v1 envelope.
+function wireMatches using v(op: PublisherOperation, fact: PublisherFact): Boolean pure {
+  if fact.wire = PublisherWire::E295V1 then op.arm = PublisherArm::Changed
+    and fact.arm = PublisherArm::Untagged and fact.owners = Owners::Both
+  else if fact.wire = PublisherWire::E295V2 then
+    (op.arm = PublisherArm::Activated or op.arm = PublisherArm::Changed or op.arm = PublisherArm::Removed)
+    and fact.arm = op.arm and fact.owners = armOwners(op.arm) and fact.hasEvidence
+  else op.arm != PublisherArm::Changed and op.arm != PublisherArm::Untagged
+    and fact.arm = e001Arm(op.arm) and fact.owners = armOwners(op.arm)
+}
+
+function publisherRule using v(op: PublisherOperation, wire: PublisherWire): Rule pure {
+  if op.arm = PublisherArm::Activated then
+    if wire = PublisherWire::E295V2 then Rule::ClaimRecordedV2 else Rule::ClaimRecorded
+  else if op.arm = PublisherArm::Refused then Rule::ClaimRefused
+  else if op.arm = PublisherArm::Changed then Rule::PublisherMove
+  else if wire = PublisherWire::E295V2 then Rule::PublisherRemoveV2 else Rule::PublisherRemove
+}
+
+function publisherTarget using v(op: PublisherOperation): Phase pure {
+  if op.arm = PublisherArm::Activated then Phase::Claimed
+  else if op.arm = PublisherArm::Refused then Phase::Proposed
+  else if op.arm = PublisherArm::Changed then
+    if op.phase = Phase::Accepted then Phase::Reviewing else op.phase
+  else Phase::Left
+}
+
+function samePublisherKey using v(a: PublisherKey, b: PublisherKey): Boolean pure {
+  a.claimId = b.claimId and a.revision = b.revision and a.request = b.request
+}
+
+function qualifyPublisher using v(op: PublisherOperation, fact: PublisherFact): Decision pure {
+  let rule: Rule = publisherRule(op, fact.wire) in
+  let needsActiveOwner: Boolean = op.arm = PublisherArm::Changed or op.arm = PublisherArm::Removed in
+  if not samePublisherKey(op.operationKey, fact.operationKey) or fact.occurrence <= 0
+    or not wireMatches(op, fact) or not exists(edge in edges():
+      edge.source = op.phase and edge.target = publisherTarget(op) and edge.rule = rule) then Decision::Refuse
+  else if fact.originalProof = Evidence::Unknown or op.priorOwner = PriorOwner::Unknown then Decision::Hold
+  else if fact.originalProof != Evidence::Verified
+    or op.priorOwner != (if needsActiveOwner then PriorOwner::Active else PriorOwner::Absent)
+    then Decision::Refuse
+  else if op.arm = PublisherArm::Changed then moveSource(op.moveAuthority, op.newSourceProof)
+  else if op.arm = PublisherArm::Removed and op.departure = DepartureKind::ReservationCancellation
+    then Decision::Refuse
+  else if op.arm = PublisherArm::Removed then
+    departureDecision(op.phase, op.departure, op.offering, PublisherProof::QualifiedOriginal, op.offeringCustody)
+  else if op.arm = PublisherArm::WithdrawnBeforeActivation and op.departure = DepartureKind::ReservationCancellation then
+    departureDecision(op.phase, DepartureKind::ReservationCancellation, op.offering,
+      PublisherProof::QualifiedOriginal, op.offeringCustody)
+  else if op.arm = PublisherArm::WithdrawnBeforeActivation then Decision::Refuse
+  else Decision::Record
+}
+
+function sameIngressIdentity using v(a: PublisherFact, b: PublisherFact): Boolean pure {
+  a.issuerId = b.issuerId and a.occurrence = b.occurrence and a.occurrence > 0
+}
+
+function sameIngressContent using v(a: PublisherFact, b: PublisherFact): Boolean pure {
+  a.wire = b.wire and a.arm = b.arm and a.owners = b.owners and a.payloadIdentity = b.payloadIdentity
+    and samePublisherKey(a.operationKey, b.operationKey) and a.hasEvidence = b.hasEvidence
+}
+
+function unchangedPublisher using v(projection: PublisherProjection, decision: Decision): PublisherResult pure {
+  PublisherResult {decision: decision, projection: projection, committedProjection: false}
+}
+
+// Both wires compare the same current transaction revision. A loser must
+// reread it before recording another ingress and returning the original outcome.
+function projectPublisher using v(op: PublisherOperation, projection: PublisherProjection,
+                                  fact: PublisherFact, expectedRevision: Integer): PublisherResult pure {
+  let qualified: Decision = qualifyPublisher(op, fact) in
+  let firstSeen: Boolean = sameIngressIdentity(projection.firstIngress, fact) in
+  let secondSeen: Boolean = sameIngressIdentity(projection.secondIngress, fact) in
+  let alreadyCommitted: Boolean = projection.firstIngress.occurrence > 0 in
+  if fact.ingressProof = Evidence::Unknown then unchangedPublisher(projection, Decision::Hold)
+  else if fact.ingressProof != Evidence::Verified or fact.issuerId <= 0
+    or fact.occurrence <= 0 or fact.payloadIdentity <= 0 then unchangedPublisher(projection, Decision::Refuse)
+  else if (firstSeen and not sameIngressContent(projection.firstIngress, fact))
+    or (secondSeen and not sameIngressContent(projection.secondIngress, fact))
+    then unchangedPublisher(projection, Decision::Refuse)
+  else if qualified != Decision::Record then unchangedPublisher(projection, qualified)
+  else if alreadyCommitted and (not samePublisherKey(projection.operationKey, op.operationKey)
+    or projection.originalArm != op.arm) then unchangedPublisher(projection, Decision::Refuse)
+  else if firstSeen or secondSeen then unchangedPublisher(projection, Decision::Replay)
+  else if expectedRevision != projection.storeRevision then unchangedPublisher(projection, Decision::Hold)
+  else if alreadyCommitted then
+    if projection.secondIngress.occurrence > 0 then unchangedPublisher(projection, Decision::Hold)
+    else PublisherResult {decision: Decision::Replay, committedProjection: false,
+      projection: PublisherProjection {phase: projection.phase, operationKey: projection.operationKey,
+        originalArm: projection.originalArm, storeRevision: projection.storeRevision + 1,
+        firstIngress: projection.firstIngress, secondIngress: fact}}
+  else if projection.phase != op.phase then unchangedPublisher(projection, Decision::Refuse)
+  else PublisherResult {decision: Decision::Record, committedProjection: true,
+    projection: PublisherProjection {phase: publisherTarget(op), operationKey: op.operationKey,
+      originalArm: op.arm, storeRevision: projection.storeRevision + 1,
+      firstIngress: fact, secondIngress: projection.secondIngress}}
 }
 
 function qualifyReview using v(exactPin: Evidence, activeOwner: Evidence, independent: Evidence,
@@ -506,6 +672,142 @@ function checkDeparture using v(): Boolean pure {
   and departureDecision(Phase::Left, DepartureKind::Voluntary, Offering::Current, proof, good) = Decision::Refuse
 }
 
+function publisherFixture using v(arm: PublisherArm, priorOwner: PriorOwner, authority: MoveAuthority,
+                                  sourceProof: Evidence, custody: Evidence, revision: Integer): PublisherOperation pure {
+  PublisherOperation {
+    operationKey: PublisherKey {claimId: 1, revision: revision, request: 2},
+    phase: if arm = PublisherArm::Changed then Phase::Accepted
+      else if arm = PublisherArm::Removed then Phase::Claimed else Phase::ClaimPending,
+    arm: arm, priorOwner: priorOwner, moveAuthority: authority, newSourceProof: sourceProof,
+    departure: if arm = PublisherArm::WithdrawnBeforeActivation then DepartureKind::ReservationCancellation else DepartureKind::Voluntary,
+    offering: Offering::Absent, offeringCustody: custody
+  }
+}
+
+function publisherFact using v(operationKey: PublisherKey, wire: PublisherWire, arm: PublisherArm, owners: Owners,
+                                occurrence: Integer, proof: Evidence, hasEvidence: Boolean): PublisherFact pure {
+  PublisherFact {wire: wire, arm: arm, owners: owners, operationKey: operationKey, occurrence: occurrence,
+    issuerId: 1, payloadIdentity: occurrence, ingressProof: Evidence::Verified, hasEvidence: hasEvidence, originalProof: proof}
+}
+
+function ingressFixture using v(fact: PublisherFact, issuerId: Integer, occurrence: Integer,
+                                 payloadIdentity: Integer, proof: Evidence): PublisherFact pure {
+  PublisherFact {wire: fact.wire, arm: fact.arm, owners: fact.owners, operationKey: fact.operationKey,
+    issuerId: issuerId, occurrence: occurrence, payloadIdentity: payloadIdentity, ingressProof: proof,
+    hasEvidence: fact.hasEvidence, originalProof: fact.originalProof}
+}
+
+function checkPublisherShapes using v(): Boolean pure {
+  let arms: Sequence<PublisherArm>[6, 6] = sequence[PublisherArm::Untagged, PublisherArm::Activated,
+    PublisherArm::Changed, PublisherArm::Removed, PublisherArm::Refused, PublisherArm::WithdrawnBeforeActivation] in
+  let wires: Sequence<PublisherWire>[3, 3] = sequence[PublisherWire::E001, PublisherWire::E295V1, PublisherWire::E295V2] in
+  let shapes: Sequence<Owners>[4, 4] = sequence[Owners::Neither, Owners::PreviousOnly, Owners::CurrentOnly, Owners::Both] in
+  let good: Evidence = Evidence::Verified in
+  forall(originalArm in arms: forall(wire in wires: forall(deliveredArm in arms: forall(owners in shapes:
+    let earlier: PriorOwner = if originalArm = PublisherArm::Changed or originalArm = PublisherArm::Removed
+      then PriorOwner::Active else PriorOwner::Absent in
+    let op: PublisherOperation = publisherFixture(originalArm, earlier, MoveAuthority::SameAccountProof, good, good, 1) in
+    let fact: PublisherFact = publisherFact(op.operationKey, wire, deliveredArm, owners, 7, good, true) in
+    let expected: Boolean = if wire = PublisherWire::E295V1 then
+      originalArm = PublisherArm::Changed and deliveredArm = PublisherArm::Untagged and owners = Owners::Both
+      else if wire = PublisherWire::E295V2 then
+        deliveredArm = originalArm and ((originalArm = PublisherArm::Activated and owners = Owners::CurrentOnly)
+          or (originalArm = PublisherArm::Changed and owners = Owners::Both)
+          or (originalArm = PublisherArm::Removed and owners = Owners::PreviousOnly))
+      else (originalArm = PublisherArm::Activated and deliveredArm = PublisherArm::Activated and owners = Owners::CurrentOnly)
+        or (originalArm = PublisherArm::Removed and deliveredArm = PublisherArm::Removed and owners = Owners::PreviousOnly)
+        or (originalArm = PublisherArm::Refused and deliveredArm = PublisherArm::Refused and owners = Owners::Neither)
+        or (originalArm = PublisherArm::WithdrawnBeforeActivation and deliveredArm = PublisherArm::Removed and owners = Owners::Neither) in
+    (qualifyPublisher(op, fact) = Decision::Record) = expected))))
+}
+
+function checkPublisherReplay using v(op: PublisherOperation, sourceA: PublisherWire, sourceB: PublisherWire): Boolean pure {
+  let good: Evidence = Evidence::Verified in
+  let empty: PublisherFact = publisherFact(op.operationKey, PublisherWire::E001, PublisherArm::Untagged,
+    Owners::Neither, 0, Evidence::Unknown, false) in
+  let before: PublisherProjection = PublisherProjection {phase: op.phase, operationKey: op.operationKey,
+    originalArm: PublisherArm::Untagged, storeRevision: 0, firstIngress: empty, secondIngress: empty} in
+  let owners: Owners = armOwners(op.arm) in
+  let armA: PublisherArm = if sourceA = PublisherWire::E295V1 then PublisherArm::Untagged else op.arm in
+  let armB: PublisherArm = if sourceB = PublisherWire::E295V1 then PublisherArm::Untagged else op.arm in
+  let factA: PublisherFact = publisherFact(op.operationKey, sourceA, armA, owners, 7, good, true) in
+  let factB: PublisherFact = publisherFact(op.operationKey, sourceB, armB, owners, 8, good, true) in
+  let projected: PublisherResult = projectPublisher(op, before, factA, before.storeRevision) in
+  let original: PublisherProjection = projected.projection in
+  let lostRace: PublisherResult = projectPublisher(op, original, factB, before.storeRevision) in
+  let replayed: PublisherResult = projectPublisher(op, original, factB, original.storeRevision) in
+  let settled: PublisherProjection = replayed.projection in
+  let repeatedA: PublisherResult = projectPublisher(op, settled, factA, before.storeRevision) in
+  let repeatedB: PublisherResult = projectPublisher(op, settled, factB, before.storeRevision) in
+  let sameIdOtherWire: PublisherFact = ingressFixture(factB, factA.issuerId, factA.occurrence, factA.payloadIdentity, good) in
+  let conflictA: PublisherResult = projectPublisher(op, settled, sameIdOtherWire, settled.storeRevision) in
+  let alteredPayload: PublisherFact = ingressFixture(factB, factB.issuerId, factB.occurrence, 19, good) in
+  let conflictB: PublisherResult = projectPublisher(op, settled, alteredPayload, settled.storeRevision) in
+  let sameNumberOtherIssuer: PublisherFact = ingressFixture(factB, 2, factA.occurrence, factB.payloadIdentity, good) in
+  let otherIssuer: PublisherResult = projectPublisher(op, original, sameNumberOtherIssuer, original.storeRevision) in
+  let unreadable: PublisherFact = ingressFixture(factA, factA.issuerId, factA.occurrence, factA.payloadIdentity, Evidence::Unknown) in
+  let differentRevision: PublisherKey = PublisherKey {claimId: op.operationKey.claimId,
+    revision: op.operationKey.revision + 1, request: op.operationKey.request} in
+  let stale: PublisherResult = projectPublisher(op, settled,
+    publisherFact(differentRevision, sourceB, armB, owners, 9, good, true), settled.storeRevision) in
+  projected.decision = Decision::Record and projected.committedProjection and original.phase = publisherTarget(op)
+  and original.storeRevision = 1 and sameIngressIdentity(original.firstIngress, factA)
+  and sameIngressContent(original.firstIngress, factA) and original.secondIngress.occurrence = 0
+  and lostRace.decision = Decision::Hold and not lostRace.committedProjection
+  and lostRace.projection.storeRevision = 1 and lostRace.projection.secondIngress.occurrence = 0
+  and replayed.decision = Decision::Replay and not replayed.committedProjection
+  and settled.phase = original.phase and settled.storeRevision = 2 and settled.firstIngress.occurrence = 7
+  and sameIngressIdentity(settled.secondIngress, factB) and sameIngressContent(settled.secondIngress, factB)
+  and repeatedA.decision = Decision::Replay and not repeatedA.committedProjection and repeatedA.projection.storeRevision = 2
+  and repeatedB.decision = Decision::Replay and not repeatedB.committedProjection and repeatedB.projection.storeRevision = 2
+  and conflictA.decision = Decision::Refuse and not conflictA.committedProjection and conflictA.projection.storeRevision = 2
+  and conflictB.decision = Decision::Refuse and not conflictB.committedProjection and conflictB.projection.storeRevision = 2
+  and otherIssuer.decision = Decision::Replay and not otherIssuer.committedProjection
+  and otherIssuer.projection.firstIngress.issuerId = 1 and otherIssuer.projection.secondIngress.issuerId = 2
+  and (projectPublisher(op, before, unreadable, before.storeRevision)).decision = Decision::Hold
+  and stale.decision = Decision::Refuse and not stale.committedProjection
+  and stale.projection.firstIngress.occurrence = 7
+}
+
+function checkPublisherV2 using v(): Boolean pure {
+  let good: Evidence = Evidence::Verified in
+  let missing: Evidence = Evidence::Unknown in
+  let sameAccount: MoveAuthority = MoveAuthority::SameAccountProof in
+  let activated: PublisherOperation = publisherFixture(PublisherArm::Activated, PriorOwner::Absent, sameAccount, good, good, 1) in
+  let ownerAlreadyExists: PublisherOperation = publisherFixture(PublisherArm::Activated, PriorOwner::Active, sameAccount, good, good, 1) in
+  let changed: PublisherOperation = publisherFixture(PublisherArm::Changed, PriorOwner::Active, sameAccount, good, good, 1) in
+  let movedAccount: PublisherOperation = publisherFixture(PublisherArm::Changed, PriorOwner::Active, MoveAuthority::DifferentAccount, good, good, 1) in
+  let unresolvedMove: PublisherOperation = publisherFixture(PublisherArm::Changed, PriorOwner::Active, sameAccount, missing, good, 1) in
+  let removed: PublisherOperation = publisherFixture(PublisherArm::Removed, PriorOwner::Active, sameAccount, good, good, 1) in
+  let unqualifiedRemoval: PublisherOperation = publisherFixture(PublisherArm::Removed, PriorOwner::Active, sameAccount, good, missing, 1) in
+  let activationFact: PublisherFact = publisherFact(activated.operationKey, PublisherWire::E295V2,
+    PublisherArm::Activated, Owners::CurrentOnly, 7, good, true) in
+  let unknownPrior: PublisherOperation = publisherFixture(PublisherArm::Activated, PriorOwner::Unknown, sameAccount, good, good, 1) in
+  let changeFact: PublisherFact = publisherFact(changed.operationKey, PublisherWire::E295V2, PublisherArm::Changed, Owners::Both, 7, good, true) in
+  let legacyFact: PublisherFact = publisherFact(changed.operationKey, PublisherWire::E295V1, PublisherArm::Untagged, Owners::Both, 7, good, true) in
+  let removalFact: PublisherFact = publisherFact(removed.operationKey, PublisherWire::E295V2, PublisherArm::Removed, Owners::PreviousOnly, 7, good, true) in
+  checkPublisherShapes()
+  and qualifyPublisher(ownerAlreadyExists, activationFact) = Decision::Refuse
+  and qualifyPublisher(unknownPrior, activationFact) = Decision::Hold
+  and qualifyPublisher(movedAccount, changeFact) = Decision::Refuse
+  and qualifyPublisher(unresolvedMove, changeFact) = Decision::Hold and qualifyPublisher(unresolvedMove, legacyFact) = Decision::Hold
+  and qualifyPublisher(unqualifiedRemoval, removalFact) = Decision::Hold
+  and qualifyPublisher(activated, publisherFact(activated.operationKey, PublisherWire::E295V2,
+    PublisherArm::Activated, Owners::CurrentOnly, 7, good, false)) = Decision::Refuse
+  and qualifyPublisher(changed, publisherFact(changed.operationKey, PublisherWire::E295V1,
+    PublisherArm::Untagged, Owners::Both, 7, missing, true)) = Decision::Hold
+  and qualifyPublisher(activated, publisherFact(PublisherKey {claimId: 2, revision: 1, request: 2},
+    PublisherWire::E295V2, PublisherArm::Activated, Owners::CurrentOnly, 7, good, true)) = Decision::Refuse
+  and qualifyPublisher(activated, publisherFact(PublisherKey {claimId: 1, revision: 1, request: 3},
+    PublisherWire::E295V2, PublisherArm::Activated, Owners::CurrentOnly, 7, good, true)) = Decision::Refuse
+  and checkPublisherReplay(activated, PublisherWire::E001, PublisherWire::E295V2)
+  and checkPublisherReplay(activated, PublisherWire::E295V2, PublisherWire::E001)
+  and checkPublisherReplay(removed, PublisherWire::E001, PublisherWire::E295V2)
+  and checkPublisherReplay(removed, PublisherWire::E295V2, PublisherWire::E001)
+  and checkPublisherReplay(changed, PublisherWire::E295V1, PublisherWire::E295V2)
+  and checkPublisherReplay(changed, PublisherWire::E295V2, PublisherWire::E295V1)
+}
+
 function checkM73 using v(): Boolean pure {
   let proofValues: Sequence<Evidence>[3, 3] = sequence[Evidence::Verified, Evidence::Wrong, Evidence::Unknown] in
   let good: Evidence = Evidence::Verified in
@@ -524,6 +826,7 @@ function checkM73 using v(): Boolean pure {
   and moveSource(MoveAuthority::DifferentAccount, good) = Decision::Refuse
   and moveSource(MoveAuthority::UnknownAccount, good) = Decision::Hold
   and checkDeparture()
+  and checkPublisherV2()
   and (forall(pin in proofValues: forall(owner in proofValues: forall(review in proofValues: forall(native in proofValues:
     (qualifyReview(pin, owner, review, native) = Decision::Record)
       = (pin = good and owner = good and review = good and native = good))))))

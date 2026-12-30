@@ -64,6 +64,13 @@ operating_contract:
       guard_mode: clause
       permitted_effects: []
       emitted_events: []
+    - id: t05_claimpending_claimed_e295_activated
+      operation: t05_claimpending_claimed_e295_activated
+      event: ix://agent-ix/agent-plugins/E295
+      actor: maintainer
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
     - id: t06_claimpending_proposed_claim_refused
       operation: t06_claimpending_proposed_claim_refused
       event: ix://agent-ix/dev-team/E001
@@ -214,6 +221,13 @@ operating_contract:
     - id: t19_claimed_left_publisher_remove
       operation: t19_claimed_left_publisher_remove
       event: ix://agent-ix/dev-team/E001
+      actor: maintainer
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
+    - id: t19_claimed_left_e295_removed
+      operation: t19_claimed_left_e295_removed
+      event: ix://agent-ix/agent-plugins/E295
       actor: maintainer
       guard_mode: clause
       permitted_effects: []
@@ -406,6 +420,15 @@ operating_contract:
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
+    - clause: g_e295_activated
+      evidence:
+        - fact: ix://agent-ix/agent-plugins/E295
+          authority: ix://agent-ix/agent-plugins/FR-1627
+          freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
+          authority: ix://agent-ix/agent-plugins/FR-1627
+          freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
+      on_unknown: wait-for-evidence
     - clause: g_submit
       evidence:
         - fact: ix://agent-ix/agent-plugins/E296
@@ -532,6 +555,15 @@ operating_contract:
           authority: ix://agent-ix/agent-plugins/FR-1627
           freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
       on_unknown: wait-for-evidence
+    - clause: g_e295_removed
+      evidence:
+        - fact: ix://agent-ix/agent-plugins/E295
+          authority: ix://agent-ix/agent-plugins/FR-1627
+          freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
+        - fact: ix://agent-ix/agent-plugins/m73_publisher_disposition
+          authority: ix://agent-ix/agent-plugins/FR-1627
+          freshness_rule: ix://agent-ix/agent-plugins/FR-1627-AC-2
+      on_unknown: wait-for-evidence
     - clause: g_withdraw_entry
       evidence:
         - fact: ix://agent-ix/agent-plugins/E299
@@ -604,6 +636,8 @@ operating_contract:
 
 `publisher_disposition` comes only from the original scoped [publisher decision readback](publisher-disposition.md). `withdrawal_scope`, `qualified_review_disposition` and `retained_offering_condition` come from the exact [withdrawal receipt](withdrawal-receipt.md) and the owning review and offering records it cites. Bind them under the same current snapshot before evaluating the selected branch. An unreadable retained condition cannot select a candidate-only restoration row. A cancellation retires the candidate's accepted authority within the same local projection commit.
 
+`e295_version` comes from the verified original envelope and `e295_disposition` from the closed v2 codec. For either wire, materialize `original_publisher_outcome_verified` only after authenticating the scoped ingress and joining the event to its protected request and committed original claim outcome. E001 and E295 use the same atomic compare-and-record of the protected outcome binding, local projection and ingress for the original claim, committed decision revision and protected request. A racing first observation rereads the winner and compares the new revision before it records a distinct ingress and replays the outcome. The ingress binds the scoped issuer and occurrence to its source kind, original version, arm, binding and content. Exact ingress replay returns the original outcome. Conflicting reuse of an issuer-qualified occurrence refuses. A separately qualified occurrence for the same protected outcome preserves its ingress and returns the committed projection without another claim advance.
+
 This projection consumes original facts or qualified requests and records an M73 decision. No typed transition grants direct provider execution or publishes another owner's fact. FR-1627 declares the authorization, exact readback and partial-effect handling for requesting provider effects. Owner event declarations live in `spec/events`.
 
 ## Properties
@@ -629,6 +663,9 @@ This projection consumes original facts or qualified requests and records an M73
 | publisher_remove | Boolean | 0..1 | |
 | publisher_move | Boolean | 0..1 | |
 | publisher_disposition | String | 0..1 | |
+| e295_version | String | 0..1 | |
+| e295_disposition | String | 0..1 | |
+| original_publisher_outcome_verified | Boolean | 0..1 | |
 | withdraw_entry | Boolean | 0..1 | |
 | withdrawal_scope | String | 0..1 | |
 | qualified_review_disposition | Boolean | 0..1 | |
@@ -657,13 +694,25 @@ self.claim_proof = true
 ### g_claim_recorded
 
 ```filament
-self.claim_recorded = true and self.publisher_disposition = "claim_recorded"
+self.original_publisher_outcome_verified = true
+  and self.claim_recorded = true and self.publisher_disposition = "claim_recorded"
 ```
 
 ### g_claim_refused
 
 ```filament
-self.claim_refused = true and self.publisher_disposition = "claim_refused"
+self.original_publisher_outcome_verified = true
+  and self.claim_refused = true and self.publisher_disposition = "claim_refused"
+```
+
+### g_e295_activated
+
+```filament
+self.e295_version = "2"
+  and self.e295_disposition = "activated"
+  and self.original_publisher_outcome_verified = true
+  and self.claim_recorded = true
+  and self.publisher_disposition = "claim_recorded"
 ```
 
 ### g_submit
@@ -741,13 +790,27 @@ self.withdraw_listing = true
 ### g_publisher_remove
 
 ```filament
-self.publisher_remove = true and self.publisher_disposition = "removed"
+self.original_publisher_outcome_verified = true
+  and self.publisher_remove = true and self.publisher_disposition = "removed"
 ```
 
 ### g_publisher_move
 
 ```filament
-self.publisher_move = true and self.publisher_disposition = "source_moved"
+self.publisher_move = true
+  and self.publisher_disposition = "source_moved"
+  and self.original_publisher_outcome_verified = true
+  and (self.e295_version = "1" or (self.e295_version = "2" and self.e295_disposition = "changed"))
+```
+
+### g_e295_removed
+
+```filament
+self.e295_version = "2"
+  and self.e295_disposition = "removed"
+  and self.original_publisher_outcome_verified = true
+  and self.publisher_remove = true
+  and self.publisher_disposition = "removed"
 ```
 
 ### g_withdraw_entry
@@ -822,6 +885,12 @@ Pre: g_claim_proof
 Source M73-T05. Verify G3 from the original E001 claim_recorded observation. Read the active record, new revision and exact catalogue and index commit.
 
 Pre: g_claim_recorded
+
+### t05_claimpending_claimed_e295_activated
+
+Source M73-T05. Verify the v2 activated outcome against the original request, verified absence of previous ownership, exact active claim revision and catalogue and index commit. Record or read back the same claim outcome as the original E001 route.
+
+Pre: g_e295_activated
 
 ### t06_claimpending_proposed_claim_refused
 
@@ -939,13 +1008,13 @@ Pre: g_withdraw_listing
 
 ### t19_proposed_left_publisher_remove
 
-Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Close the original reservation or settle the scoped publisher departure, verify every affected entry's disposition and retain the name lock.
+Source M73-T19. Qualify the literal E001 `removed` disposition as preactivation cancellation through the original reservation record and verified absence of prior ownership. Close the original reservation and retain the name lock.
 
 Pre: g_publisher_remove
 
 ### t19_claimpending_left_publisher_remove
 
-Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Close the original reservation or settle the scoped publisher departure, verify every affected entry's disposition and retain the name lock.
+Source M73-T19. Qualify the literal E001 `removed` disposition as preactivation cancellation through the original reservation record and verified absence of prior ownership. Close the original reservation and retain the name lock.
 
 Pre: g_publisher_remove
 
@@ -954,6 +1023,12 @@ Pre: g_publisher_remove
 Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Record the affected entry dispositions for the scoped publisher departure and retain the name lock.
 
 Pre: g_publisher_remove
+
+### t19_claimed_left_e295_removed
+
+Source M73-T19. Match the exact prior active owner and v2 removed outcome to the original protected request and committed claim revision. Verify each affected offering's disposition before recording or reading back the existing removal. Retain the permanent name lock.
+
+Pre: g_e295_removed
 
 ### t20_claimed_claimed_publisher_move
 
@@ -1110,6 +1185,7 @@ Pre: g_withdraw_candidate_blocked
 | Unopened | Proposed | t01_unopened_proposed_claim_create | g_claim_create | |
 | Proposed | ClaimPending | t03_proposed_claimpending_claim_proof | g_claim_proof | |
 | ClaimPending | Claimed | t05_claimpending_claimed_claim_recorded | g_claim_recorded | |
+| ClaimPending | Claimed | t05_claimpending_claimed_e295_activated | g_e295_activated | |
 | ClaimPending | Proposed | t06_claimpending_proposed_claim_refused | g_claim_refused | |
 | Claimed | Reviewing | t07_claimed_reviewing_submit | g_submit | |
 | Reviewing | Accepted | t09_reviewing_accepted_review_accept | g_review_accept | |
@@ -1132,6 +1208,7 @@ Pre: g_withdraw_candidate_blocked
 | Proposed | Left | t19_proposed_left_publisher_remove | g_publisher_remove | |
 | ClaimPending | Left | t19_claimpending_left_publisher_remove | g_publisher_remove | |
 | Claimed | Left | t19_claimed_left_publisher_remove | g_publisher_remove | |
+| Claimed | Left | t19_claimed_left_e295_removed | g_e295_removed | |
 | Claimed | Claimed | t20_claimed_claimed_publisher_move | g_publisher_move | |
 | Listed | Listed | t20_listed_listed_publisher_move | g_publisher_move | |
 | Advisory | Advisory | t20_advisory_advisory_publisher_move | g_publisher_move | |
