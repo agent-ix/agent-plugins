@@ -18,6 +18,14 @@ enum Occurrence { Fresh, ExactReplay, ContentConflict }
 enum Decision { Record, Refuse, Hold, Replay }
 enum PublisherProof { QualifiedOriginal, PairOnly, Unavailable }
 enum MoveAuthority { SameAccountProof, DifferentAccount, UnknownAccount }
+enum DepartureKind { ReservationCancellation, Voluntary, Involuntary, Unverified }
+
+record DepartureResult {
+  decision: Decision;
+  phase: Phase;
+  retainedOffering: Offering;
+  servingAuthority: ServingAuthority;
+}
 
 record Edge {
   source: Phase;
@@ -66,7 +74,7 @@ function phases using v(): Sequence<Phase>[11, 11] pure {
   sequence[Phase::Unopened, Phase::Proposed, Phase::ClaimPending, Phase::Claimed, Phase::Reviewing, Phase::Accepted, Phase::Listed, Phase::Advisory, Phase::Blocked, Phase::Withdrawn, Phase::Left]
 }
 
-function edges using v(): Sequence<Edge>[46, 46] pure {
+function edges using v(): Sequence<Edge>[47, 47] pure {
   sequence[
     Edge {source: Phase::Unopened, target: Phase::Proposed, rule: Rule::ClaimCreate},
     Edge {source: Phase::Proposed, target: Phase::ClaimPending, rule: Rule::ClaimProof},
@@ -93,6 +101,7 @@ function edges using v(): Sequence<Edge>[46, 46] pure {
     Edge {source: Phase::Proposed, target: Phase::Left, rule: Rule::PublisherRemove},
     Edge {source: Phase::ClaimPending, target: Phase::Left, rule: Rule::PublisherRemove},
     Edge {source: Phase::Claimed, target: Phase::Left, rule: Rule::PublisherRemove},
+    Edge {source: Phase::Claimed, target: Phase::Claimed, rule: Rule::PublisherMove},
     Edge {source: Phase::Listed, target: Phase::Listed, rule: Rule::PublisherMove},
     Edge {source: Phase::Advisory, target: Phase::Advisory, rule: Rule::PublisherMove},
     Edge {source: Phase::Blocked, target: Phase::Blocked, rule: Rule::PublisherMove},
@@ -131,6 +140,7 @@ function checkGraph using v(): Boolean pure {
   and links(Phase::Reviewing, Phase::Accepted) and links(Phase::Accepted, Phase::Listed)
   and links(Phase::Listed, Phase::Advisory) and links(Phase::Advisory, Phase::Blocked)
   and links(Phase::Blocked, Phase::Withdrawn) and links(Phase::Claimed, Phase::Left)
+  and exists(move in edges(): move.source = Phase::Claimed and move.target = Phase::Claimed and move.rule = Rule::PublisherMove)
   and links(Phase::Reviewing, Phase::Withdrawn) and links(Phase::Accepted, Phase::Withdrawn)
   and (forall(s in phases(): if terminal(s) then not exists(e in edges(): e.source = s)
        else exists(e in edges(): e.source = s and e.target != s)))
@@ -160,10 +170,29 @@ function moveSource using v(authority: MoveAuthority, newSourceProof: Evidence):
   else conjunct(newSourceProof, Evidence::Verified)
 }
 
-function removeClaim using v(liveOffering: Evidence, disposition: PublisherProof): Decision pure {
-  if disposition != PublisherProof::QualifiedOriginal or liveOffering = Evidence::Unknown then Decision::Hold
-  else if liveOffering = Evidence::Verified then Decision::Refuse
-  else Decision::Record
+function departureDecision using v(phase: Phase, kind: DepartureKind, prior: Offering,
+                                  disposition: PublisherProof, custody: Evidence): Decision pure {
+  if not links(phase, Phase::Left) then Decision::Refuse
+  else if disposition != PublisherProof::QualifiedOriginal or kind = DepartureKind::Unverified
+      or custody = Evidence::Unknown then Decision::Hold
+  else if custody != Evidence::Verified then Decision::Refuse
+  else if kind = DepartureKind::ReservationCancellation then
+    if phase != Phase::Claimed and prior = Offering::Absent then Decision::Record else Decision::Refuse
+  else if kind = DepartureKind::Involuntary and prior = Offering::Current then Decision::Refuse
+  else if phase = Phase::Claimed then Decision::Record else Decision::Refuse
+}
+
+function depart using v(phase: Phase, kind: DepartureKind, prior: Offering,
+                       disposition: PublisherProof, custody: Evidence): DepartureResult pure {
+  let decision: Decision = departureDecision(phase, kind, prior, disposition, custody) in
+  DepartureResult {
+    decision: decision,
+    phase: if decision = Decision::Record then Phase::Left else phase,
+    retainedOffering: prior,
+    servingAuthority: if decision = Decision::Record and kind = DepartureKind::Voluntary
+        and (prior = Offering::Current or prior = Offering::Advisory)
+      then ServingAuthority::ExactVoluntaryLeftContinuation else ServingAuthority::RawLeft
+  }
 }
 
 function qualifyReview using v(exactPin: Evidence, activeOwner: Evidence, independent: Evidence,
@@ -184,7 +213,7 @@ function publicationDecision using v(phase: Phase, prior: Offering, version: Ver
     or indexReadback = Evidence::Unknown then Decision::Hold
   else if exactReview != Evidence::Verified or activeOwner != Evidence::Verified
     or history != Evidence::Verified or indexReadback != Evidence::Verified then Decision::Refuse
-  else if candidateStatus != Offering::Current and candidateStatus != Offering::Advisory then Decision::Refuse
+  else if candidateStatus != Offering::Current then Decision::Refuse
   else if version = VersionBinding::ExactSame and prior != candidateStatus then Decision::Refuse
   else Decision::Record
 }
@@ -301,7 +330,7 @@ function checkPublication using v(): Boolean pure {
     forall(candidate in statuses:
       let outcome: PublicationResult = publish(phase, prior, version, candidate, good, good, good, good) in
       let admitted: Boolean = phase = Phase::Accepted
-        and (candidate = Offering::Current or candidate = Offering::Advisory)
+        and candidate = Offering::Current
         and (version = VersionBinding::ExactDistinct
           or (version = VersionBinding::ExactSame and candidate = prior)) in
       (outcome.decision = Decision::Record) = admitted
@@ -326,6 +355,8 @@ function checkPublication using v(): Boolean pure {
   and not mayServe(fixed.retainedPriorStatus, good, ServingAuthority::Active)
   and publicationDecision(Phase::Accepted, before, VersionBinding::ExactSame,
     Offering::Current, good, good, good, good) = Decision::Refuse
+  and publicationDecision(Phase::Accepted, before, VersionBinding::ExactDistinct,
+    Offering::Advisory, good, good, good, good) = Decision::Refuse
   and publicationDecision(Phase::Accepted, lifted, VersionBinding::ExactSame,
     Offering::Current, good, good, good, good) = Decision::Record
   and publicationDecision(Phase::Accepted, before, VersionBinding::Unknown,
@@ -449,6 +480,32 @@ function checkD120 using v(): Boolean pure {
   and pendingCustody.decision = Decision::Hold and untouched(state, pendingCustody)
 }
 
+function checkDeparture using v(): Boolean pure {
+  let proof: PublisherProof = PublisherProof::QualifiedOriginal in
+  let good: Evidence = Evidence::Verified in
+  let voluntary: DepartureResult = depart(Phase::Claimed, DepartureKind::Voluntary, Offering::Current, proof, good) in
+  let blocked: DepartureResult = depart(Phase::Claimed, DepartureKind::Voluntary, Offering::Blocked, proof, good) in
+  let unverifiedDeparture: DepartureResult = depart(Phase::Claimed, DepartureKind::Voluntary, Offering::Current, proof, Evidence::Unknown) in
+  let involuntary: DepartureResult = depart(Phase::Claimed, DepartureKind::Involuntary, Offering::Advisory, proof, good) in
+  let reservation: DepartureResult = depart(Phase::ClaimPending, DepartureKind::ReservationCancellation, Offering::Absent, proof, good) in
+  voluntary.decision = Decision::Record and voluntary.phase = Phase::Left
+  and voluntary.retainedOffering = Offering::Current
+  and mayServe(voluntary.retainedOffering, good, voluntary.servingAuthority)
+  and blocked.decision = Decision::Record and blocked.phase = Phase::Left
+  and blocked.retainedOffering = Offering::Blocked
+  and not mayServe(blocked.retainedOffering, good, blocked.servingAuthority)
+  and unverifiedDeparture.decision = Decision::Hold and unverifiedDeparture.phase = Phase::Claimed
+  and not mayServe(unverifiedDeparture.retainedOffering, good, unverifiedDeparture.servingAuthority)
+  and involuntary.decision = Decision::Record and involuntary.retainedOffering = Offering::Advisory
+  and involuntary.servingAuthority != ServingAuthority::ExactVoluntaryLeftContinuation
+  and reservation.decision = Decision::Record and reservation.phase = Phase::Left
+  and departureDecision(Phase::Claimed, DepartureKind::Voluntary, Offering::Current, PublisherProof::PairOnly, good) = Decision::Hold
+  and departureDecision(Phase::Claimed, DepartureKind::Involuntary, Offering::Current, proof, Evidence::Wrong) = Decision::Refuse
+  and departureDecision(Phase::Claimed, DepartureKind::Involuntary, Offering::Current, proof, good) = Decision::Refuse
+  and departureDecision(Phase::ClaimPending, DepartureKind::ReservationCancellation, Offering::Current, proof, good) = Decision::Refuse
+  and departureDecision(Phase::Left, DepartureKind::Voluntary, Offering::Current, proof, good) = Decision::Refuse
+}
+
 function checkM73 using v(): Boolean pure {
   let proofValues: Sequence<Evidence>[3, 3] = sequence[Evidence::Verified, Evidence::Wrong, Evidence::Unknown] in
   let good: Evidence = Evidence::Verified in
@@ -466,9 +523,7 @@ function checkM73 using v(): Boolean pure {
   and moveSource(MoveAuthority::SameAccountProof, wrong) = Decision::Refuse
   and moveSource(MoveAuthority::DifferentAccount, good) = Decision::Refuse
   and moveSource(MoveAuthority::UnknownAccount, good) = Decision::Hold
-  and removeClaim(good, PublisherProof::QualifiedOriginal) = Decision::Refuse
-  and removeClaim(wrong, PublisherProof::QualifiedOriginal) = Decision::Record
-  and removeClaim(missing, PublisherProof::QualifiedOriginal) = Decision::Hold
+  and checkDeparture()
   and (forall(pin in proofValues: forall(owner in proofValues: forall(review in proofValues: forall(native in proofValues:
     (qualifyReview(pin, owner, review, native) = Decision::Record)
       = (pin = good and owner = good and review = good and native = good))))))

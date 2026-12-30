@@ -218,6 +218,13 @@ operating_contract:
       guard_mode: clause
       permitted_effects: []
       emitted_events: []
+    - id: t20_claimed_claimed_publisher_move
+      operation: t20_claimed_claimed_publisher_move
+      event: ix://agent-ix/agent-plugins/E295
+      actor: maintainer
+      guard_mode: clause
+      permitted_effects: []
+      emitted_events: []
     - id: t20_listed_listed_publisher_move
       operation: t20_listed_listed_publisher_move
       event: ix://agent-ix/agent-plugins/E295
@@ -872,7 +879,7 @@ Pre: g_revision_replace
 
 ### t13_accepted_listed_publish
 
-Source M73-T13. Verify G8 from the exact committed catalogue, index, manifest and accepted pin. Confirm the active publisher and the candidate's own status. A distinct, independently reviewed fixed version can become the new offering while the old blocked version and its digests remain blocked.
+Source M73-T13. Verify G8 from the exact committed catalogue, index, manifest and accepted pin. Confirm the active publisher and that the candidate's own version is clear of advisory and block. A distinct, independently reviewed fixed version can become the new offering while the old blocked version and its digests remain blocked.
 
 Pre: g_publish
 
@@ -947,6 +954,12 @@ Pre: g_publisher_remove
 Source M73-T19. Verify G3/G11 from the exact E001 removed disposition. Record the affected entry dispositions for the scoped publisher departure and retain the name lock.
 
 Pre: g_publisher_remove
+
+### t20_claimed_claimed_publisher_move
+
+Source M73-T20. Qualify the same-account move under FR-001 using the original publisher disposition. Preserve claim identity and change only the exact source binding. This claim-only operation creates no entry or review.
+
+Pre: g_publisher_move
 
 ### t20_listed_listed_publisher_move
 
@@ -1119,6 +1132,7 @@ Pre: g_withdraw_candidate_blocked
 | Proposed | Left | t19_proposed_left_publisher_remove | g_publisher_remove | |
 | ClaimPending | Left | t19_claimpending_left_publisher_remove | g_publisher_remove | |
 | Claimed | Left | t19_claimed_left_publisher_remove | g_publisher_remove | |
+| Claimed | Claimed | t20_claimed_claimed_publisher_move | g_publisher_move | |
 | Listed | Listed | t20_listed_listed_publisher_move | g_publisher_move | |
 | Advisory | Advisory | t20_advisory_advisory_publisher_move | g_publisher_move | |
 | Blocked | Blocked | t20_blocked_blocked_publisher_move | g_publisher_move | |

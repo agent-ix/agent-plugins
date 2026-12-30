@@ -7,7 +7,7 @@ object: value_object
 
 # [m73_withdrawal_receipt] M73 entry withdrawal readback
 
-The catalogue controller records an immutable disposition for the exact original entry and submission. The E299 authority reference resolves this record at its immutable revision. Read back the candidate cancellation and the owning M45 review disposition for the referenced candidate. A verified no-review receipt, a settled review, or an exact authorized custody transfer to a continuing owner can qualify the review slot. An unavailable disposition leaves the catalogue operation pending with its original identity.
+The catalogue controller records an immutable disposition for the exact original entry and submission. The E299 authority reference resolves this record at its immutable revision. Read back the candidate cancellation and the M45 disposition of the same original review, round and head. Verify the original posting-effect outcome or the authorized transfer of that exact unresolved effect, and the complete carried or discharged finding set. A verified empty finding set must come from the owner readback. If no review was issued, require an independent verified no-review record for the candidate and original request. An unavailable disposition leaves the catalogue operation pending with its original identity.
 
 | Scope | Original proof and projection |
 |---|---|
