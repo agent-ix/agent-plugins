@@ -5,8 +5,8 @@ use std::{
 };
 
 use agent_plugins_m73::m73::{
-    Decision, Effect, EffectRequest, Event, Facts, Id, Owners, Phase, Pin, PublisherOutcome, Read,
-    Reason, Role, Scope,
+    Decision, Effect, EffectRequest, Event, Facts, Id, Ingress, Owners, Phase, Pin,
+    PublisherOutcome, Read, Reason, Role, Scope,
     trusted::{HeldOwners, TrustedCatalogue},
 };
 use ix_trace_rs::trace;
@@ -400,7 +400,7 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
     assert_eq!(left.previously_listed.len(), 2);
 
     lab.reopen();
-    let read = |input| {
+    let read = |input: &Ingress| {
         let mut owner = LabOwners::default();
         owner.set(
             input,
@@ -533,7 +533,7 @@ fn authenticated_reservation_replays_after_its_publisher_appears_on_main() {
         None,
     );
     lab.reopen();
-    let refreshed = |input| {
+    let refreshed = |input: &Ingress| {
         let mut independent = LabOwners::default();
         independent.set(input, Role::Publisher, account.clone(), None);
         fixture.catalogue().with_owners(independent)
