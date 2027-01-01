@@ -1,7 +1,7 @@
 RUFF ?= ruff
 IX ?= ix
 
-.PHONY: generate index lint check test verify smoke
+.PHONY: generate index lint check test verify smoke m73
 
 generate:
 	python3 scripts/catalog.py
@@ -26,3 +26,6 @@ verify: lint check test
 
 smoke:
 	python3 scripts/smoke.py
+
+m73:
+	cargo run --locked --bin m73 -- $(M73_COMMAND)

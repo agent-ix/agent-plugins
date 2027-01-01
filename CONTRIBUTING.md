@@ -96,6 +96,10 @@ run each digest's native cases on a fresh machine. Follow the
 withdrawal of another publisher. The [publishing guide](docs/publishing-modules.md)
 has the steps for the publisher.
 
+The maintainer procedure uses the M73 catalogue controller for publisher
+reservations, reviews, publication and withdrawal status. The manifest and
+archive checks supply evidence to that procedure.
+
 ### Release the starter set
 
 [`modules/starter`](modules/starter/ix-module.toml) is the manifest of
