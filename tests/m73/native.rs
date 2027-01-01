@@ -6,7 +6,7 @@ use std::{
 
 use agent_plugins_m73::m73::{
     Decision, Effect, EffectRequest, Event, Facts, Id, Owners, Phase, Pin, PublisherOutcome, Read,
-    Role, Scope,
+    Reason, Role, Scope,
     trusted::{HeldOwners, TrustedCatalogue},
 };
 use ix_trace_rs::trace;
@@ -54,6 +54,7 @@ struct NativeFixture {
     directory: tempfile::TempDir,
     ix: PathBuf,
     identity: String,
+    before_claim: String,
     main: String,
 }
 
@@ -106,10 +107,22 @@ impl NativeFixture {
             directory,
             ix,
             identity,
+            before_claim: String::new(),
             main: String::new(),
         };
+        std::fs::write(
+            fixture.repo().join("catalog.json"),
+            r#"{"name":"agent-ix","plugins":[]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            fixture.repo().join("ix-index.json"),
+            r#"{"schema_version":1,"publisher":"agent-ix","entries":[]}"#,
+        )
+        .unwrap();
+        fixture.before_claim = fixture.snapshot(None);
         fixture.write("1.0.0", '1', false, false);
-        let first = fixture.snapshot(None);
+        let first = fixture.snapshot(Some(&fixture.before_claim));
         fixture.write("2.0.0", '2', false, true);
         fixture.main = fixture.snapshot(Some(&first));
         git(
@@ -171,17 +184,16 @@ impl NativeFixture {
     }
     fn snapshot(&self, previous: Option<&str>) -> String {
         let repo = self.repo();
-        git(
-            repo,
-            &[
-                "add",
-                "catalog.json",
-                "ix-index.json",
-                "publishers/acme.md",
-                "scripts/review_modules.py",
-            ],
-            None,
-        );
+        let mut stage = vec![
+            "add",
+            "catalog.json",
+            "ix-index.json",
+            "scripts/review_modules.py",
+        ];
+        if repo.join("publishers/acme.md").exists() {
+            stage.push("publishers/acme.md");
+        }
+        git(repo, &stage, None);
         let tree = git(repo, &["write-tree"], None);
         let parent = previous.map_or(String::new(), |oid| format!("parent {oid}\n"));
         let object = format!(
@@ -251,7 +263,7 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
         },
     );
     let mut held = catalogue.with_owners(HeldOwners);
-    assert_eq!(held.authenticate_ingress(&duplicate), Read::Conflicting);
+    assert_eq!(held.current_ingress(&duplicate), Read::Conflicting);
     fixture.write("3.0.0", '3', false, true);
     let pin = fixture.pin(fixture.snapshot(Some(&fixture.main)));
     let checked = held.catalogue().candidate(&pin).unwrap();
@@ -343,6 +355,7 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
         joined.authenticate_ingress(&proposal),
         Read::Verified(_)
     ));
+    assert_eq!(joined.current_ingress(&proposal), Read::Verified(()));
     let Read::Verified(readback) = joined.ingress(&proposal) else {
         panic!("native and independent evidence did not join");
     };
@@ -368,8 +381,9 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
     assert!(
         matches!(&accepted.result, Decision::Applied { evidence, intents, .. } if evidence.contains(&checked_scope) && evidence.contains(&history.reference) && intents.len() == 1)
     );
-    applied(accepted, Phase::Reviewing);
-    assert_eq!(lab.entry().candidate, Some(pin));
+    applied(accepted.clone(), Phase::Reviewing);
+    let before = lab.entry();
+    assert_eq!(before.candidate, Some(pin));
 
     fixture.write("2.0.0", '2', true, true);
     let left = fixture.snapshot(Some(&fixture.main));
@@ -384,6 +398,53 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
         .unwrap();
     assert_eq!(left.publisher.unwrap().state, "left");
     assert_eq!(left.previously_listed.len(), 2);
+
+    lab.reopen();
+    let read = |input| {
+        let mut owner = LabOwners::default();
+        owner.set(
+            input,
+            Role::Publisher,
+            Id {
+                issuer: "github.com".into(),
+                id: "1234567".into(),
+            },
+            None,
+        );
+        fixture.catalogue().with_owners(owner)
+    };
+    let replay = lab
+        .controller
+        .observe(&mut read(&proposal), &proposal)
+        .unwrap();
+    assert!(replay.replay);
+    assert_eq!(replay.result, accepted.result);
+
+    let mut altered = proposal.clone();
+    altered.occurred_at = "2027-01-02T00:00:00Z".into();
+    let conflict = lab
+        .controller
+        .observe(&mut read(&altered), &altered)
+        .unwrap();
+    assert_eq!(
+        conflict.result,
+        Decision::Refused {
+            reason: Reason::IdentityConflict
+        }
+    );
+
+    let mut stale = proposal;
+    stale.occurrence = id("fresh-stale-candidate");
+    stale.request = id("fresh-stale-request");
+    stale.scope = lab.entry_scope();
+    let refused = lab.controller.observe(&mut read(&stale), &stale).unwrap();
+    assert_eq!(
+        refused.result,
+        Decision::Refused {
+            reason: Reason::WrongScope
+        }
+    );
+    assert_eq!(lab.entry(), before);
 }
 
 #[test]
@@ -426,6 +487,83 @@ fn canonical_index_rejects_unrelated_package_location_or_source_changes_before_o
             Event::E296 { pin },
         );
         let mut owners = fixture.catalogue().with_owners(HeldOwners);
-        assert_eq!(owners.authenticate_ingress(&proposal), Read::Conflicting);
+        assert_eq!(owners.current_ingress(&proposal), Read::Conflicting);
     }
+}
+
+#[test]
+#[ignore = "requires the clean archive-checker ix executable and an isolated local Git fixture"]
+#[trace("FR-1627-AC-2")]
+fn authenticated_reservation_replays_after_its_publisher_appears_on_main() {
+    let fixture = NativeFixture::new();
+    git(
+        fixture.repo(),
+        &[
+            "update-ref",
+            "refs/remotes/origin/main",
+            &fixture.before_claim,
+        ],
+        None,
+    );
+    let mut lab = Lab::new();
+    let account = Id {
+        issuer: "github.com".into(),
+        id: "1234567".into(),
+    };
+    let (mut reservation, mut facts) = opening("reserve");
+    if let Event::E294 { owner, .. } = &mut reservation.event {
+        owner.account = account.clone();
+    }
+    if let Facts::Reservation { owner, .. } = &mut facts {
+        owner.account = account.clone();
+    }
+    let mut independent = LabOwners::default();
+    independent.set(&reservation, Role::Publisher, account.clone(), Some(facts));
+    let mut catalogue = fixture.catalogue().with_owners(independent);
+    let recorded = lab
+        .controller
+        .observe(&mut catalogue, &reservation)
+        .unwrap();
+    assert!(applied(recorded.clone(), Phase::Proposed).is_empty());
+    let revision = lab.view().revision;
+
+    git(
+        fixture.repo(),
+        &["update-ref", "refs/remotes/origin/main", &fixture.main],
+        None,
+    );
+    lab.reopen();
+    let refreshed = |input| {
+        let mut independent = LabOwners::default();
+        independent.set(input, Role::Publisher, account.clone(), None);
+        fixture.catalogue().with_owners(independent)
+    };
+    let replay = lab
+        .controller
+        .observe(&mut refreshed(&reservation), &reservation)
+        .unwrap();
+    assert!(replay.replay);
+    assert_eq!(recorded.result, replay.result);
+
+    let mut fresh = reservation;
+    fresh.occurrence = id("fresh-reservation");
+    fresh.request = id("fresh-request");
+    fresh.scope.claim = id("fresh-claim");
+    let refused = lab
+        .controller
+        .observe(&mut refreshed(&fresh), &fresh)
+        .unwrap();
+    assert_eq!(
+        refused.result,
+        Decision::Refused {
+            reason: Reason::WrongScope
+        }
+    );
+    assert!(
+        lab.controller
+            .inspect(&fresh.scope.claim)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(lab.view().revision, revision);
 }

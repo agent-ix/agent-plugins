@@ -725,6 +725,10 @@ pub enum ProviderOutcome {
 pub trait Owners {
     /// Authenticate and attribute the immutable envelope before custody of an occurrence.
     fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority>;
+    /// Check current scope only after the store excludes conflicts and settled replay.
+    fn current_ingress(&mut self, _input: &Ingress) -> Read<()> {
+        Read::Verified(())
+    }
     fn ingress(&mut self, input: &Ingress) -> Read<VerifiedIngress>;
     fn permission(&mut self, request: &EffectRequest) -> Read<Permission>;
     /// Reads the original result or terminally fences this exact attempt at the provider.

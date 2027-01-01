@@ -166,6 +166,21 @@ impl Controller {
                     return Ok(replay(original.clone()));
                 }
             }
+            match owners.current_ingress(input) {
+                Read::Verified(()) => {}
+                Read::Unavailable => {
+                    return Ok(record_result(state, input, held(unavailable_reason(input))));
+                }
+                Read::Conflicting => {
+                    return Ok(record_result(
+                        state,
+                        input,
+                        deliver(Decision::Refused {
+                            reason: Reason::WrongScope,
+                        }),
+                    ));
+                }
+            }
             let verified = match owners.ingress(input) {
                 Read::Verified(verified) => verified,
                 Read::Unavailable => {

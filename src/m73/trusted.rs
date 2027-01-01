@@ -661,10 +661,21 @@ impl<O: Owners> CatalogueOwners<O> {
 
 impl<O: Owners> Owners for CatalogueOwners<O> {
     fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority> {
+        self.owners.authenticate_ingress(input)
+    }
+
+    fn current_ingress(&mut self, input: &Ingress) -> Read<()> {
         self.checked = None;
         match &input.event {
-            Event::E294 { name, .. } if !matches!(self.catalogue.publisher(name), Ok(None)) => {
-                return Read::Conflicting;
+            Event::E294 { name, .. } => {
+                if self.catalogue.check_current_main().is_err() {
+                    return Read::Unavailable;
+                }
+                match self.catalogue.publisher(name) {
+                    Ok(None) => {}
+                    Ok(Some(_)) => return Read::Conflicting,
+                    Err(_) => return Read::Unavailable,
+                }
             }
             Event::E296 { pin } => match self.check_submission(input, pin) {
                 Read::Verified(checked) => self.checked = Some(checked),
@@ -673,7 +684,7 @@ impl<O: Owners> Owners for CatalogueOwners<O> {
             },
             _ => {}
         }
-        self.owners.authenticate_ingress(input)
+        self.owners.current_ingress(input)
     }
 
     fn ingress(&mut self, input: &Ingress) -> Read<VerifiedIngress> {
