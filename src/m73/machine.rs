@@ -437,7 +437,7 @@ fn check_review_custody(custody: &ReviewCustody, item: &Candidate) -> Result<()>
 fn check_prior(cat: &Catalogue, entry: &Entry, readback: &EarlierOffering) -> Result<Phase> {
     match (readback, &entry.offering) {
         (EarlierOffering::Present { offering, evidence }, Some(current))
-            if offering == current && evidence.valid() =>
+            if offering.as_ref() == current && evidence.valid() =>
         {
             Ok(current.condition.phase())
         }
@@ -724,7 +724,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 acceptance: None,
             });
             entry.revision = advance(entry.revision)?;
-            permission = Some(permit.clone());
+            permission = Some(permit.as_ref().clone());
         }
         (
             Event::E297 { review, assessment },
@@ -1227,7 +1227,7 @@ fn cancel(
             Rule::WithdrawEntry
         }
         CancellationScope::CandidateOnly { retained, custody } => {
-            if entry.offering.as_ref() != Some(retained) || !custody.valid() {
+            if entry.offering.as_ref() != Some(retained.as_ref()) || !custody.valid() {
                 return Err(hold(Reason::ConflictingEvidence));
             }
             match retained.condition {

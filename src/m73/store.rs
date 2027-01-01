@@ -42,7 +42,7 @@ struct Intent {
 #[derive(Clone, Deserialize, Serialize)]
 enum IntentState {
     Ready,
-    Claimed(DispatchClaim),
+    Claimed(Box<DispatchClaim>),
     Committed(Id),
 }
 
@@ -305,7 +305,7 @@ impl Controller {
                         receipt: receipt.clone(),
                     })));
                 }
-                IntentState::Claimed(claim) => return Ok(Step::Read(claim.clone())),
+                IntentState::Claimed(claim) => return Ok(Step::Read(claim.as_ref().clone())),
                 IntentState::Ready => {}
             }
             if let Some(result) = current_fence(owners, &state.catalogue, intent) {
@@ -321,7 +321,7 @@ impl Controller {
                 attempt: intent.attempt,
                 catalogue_revision: intent.expected,
             };
-            intent.state = IntentState::Claimed(claim.clone());
+            intent.state = IntentState::Claimed(Box::new(claim.clone()));
             Ok(Step::Dispatch(claim))
         })?;
         match step {
@@ -414,7 +414,7 @@ enum Step {
 fn find_claim<'a>(state: &'a State, claim: &DispatchClaim) -> Option<&'a Intent> {
     state.intents.iter().find(|intent| {
         intent.key == claim.key
-            && matches!(&intent.state, IntentState::Claimed(active) if active == claim)
+            && matches!(&intent.state, IntentState::Claimed(active) if active.as_ref() == claim)
     })
 }
 
@@ -445,7 +445,7 @@ fn settle(
             receipt: receipt.clone(),
         }));
     }
-    if !matches!(&intent.state, IntentState::Claimed(current) if current == claim) {
+    if !matches!(&intent.state, IntentState::Claimed(current) if current.as_ref() == claim) {
         return Ok(held(Reason::OriginalUncertain));
     }
     let Read::Verified(result) = readback else {

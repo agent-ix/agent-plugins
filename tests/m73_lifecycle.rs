@@ -179,7 +179,7 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
             findings: Default::default(),
         },
         EarlierOffering::Present {
-            offering: prior,
+            offering: Box::new(prior),
             evidence: id("status-readback"),
         },
     );
@@ -230,7 +230,7 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
                 posting: id("settled-posting"),
             },
             scope: CancellationScope::CandidateOnly {
-                retained: prior,
+                retained: Box::new(prior),
                 custody: id("original-custody"),
             },
         },
@@ -562,7 +562,7 @@ fn publication_requires_independent_current_review_and_keeps_the_old_block() {
         "not-independent",
         ReviewResult::Accepted,
         EarlierOffering::Present {
-            offering: lab.entry().offering.unwrap(),
+            offering: Box::new(lab.entry().offering.unwrap()),
             evidence: id("offer-proof"),
         },
     );

@@ -441,8 +441,13 @@ pub enum ReviewResult {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EarlierOffering {
-    Absent { history: HistoryCut },
-    Present { offering: Offering, evidence: Id },
+    Absent {
+        history: HistoryCut,
+    },
+    Present {
+        offering: Box<Offering>,
+        evidence: Id,
+    },
 }
 
 /// Declared scope of a cancellation from the original protected operation.
@@ -454,7 +459,7 @@ pub enum CancellationScope {
         withdrawn: Vec<StatusReceipt>,
     },
     CandidateOnly {
-        retained: Offering,
+        retained: Box<Offering>,
         custody: Id,
     },
 }
@@ -501,7 +506,7 @@ pub enum Facts {
         checked_scope: Id,
         history: HistoryCut,
         review: Option<ReviewCustody>,
-        permission: Permission,
+        permission: Box<Permission>,
     },
     Reviewed {
         assessment: Assessment,

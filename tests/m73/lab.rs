@@ -423,7 +423,7 @@ impl Lab {
                     checked_scope: id("verified-candidate"),
                     history,
                     review: old,
-                    permission,
+                    permission: Box::new(permission),
                 }),
             ),
             Phase::Reviewing,
@@ -479,7 +479,7 @@ impl Lab {
                 history: history([]),
             },
             |offering| EarlierOffering::Present {
-                offering,
+                offering: Box::new(offering),
                 evidence: id("status-proof"),
             },
         );
