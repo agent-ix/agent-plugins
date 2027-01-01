@@ -1108,7 +1108,7 @@ fn an_interleaved_absence_read_cannot_overtake_a_lost_committed_reply() {
             }
             ledger.sealed.push(claim.clone());
             Read::Verified(ProviderOutcome::NoEffect {
-                claim: claim.clone(),
+                claim: Box::new(claim.clone()),
                 receipt: id("no-effect"),
                 admission_fence: id("closed-original-admission"),
             })

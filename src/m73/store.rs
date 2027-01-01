@@ -635,7 +635,7 @@ fn settle(
             claim,
             receipt,
             admission_fence,
-        } if receipt.valid() && admission_fence.valid() => claim,
+        } if receipt.valid() && admission_fence.valid() => claim.as_ref(),
         _ => return Ok(held(Reason::ConflictingEvidence)),
     };
     if result_claim != claim {

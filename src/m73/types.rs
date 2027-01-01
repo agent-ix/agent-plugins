@@ -715,7 +715,7 @@ pub enum ProviderOutcome {
         effect: Box<EffectWitness>,
     },
     NoEffect {
-        claim: DispatchClaim,
+        claim: Box<DispatchClaim>,
         receipt: Id,
         admission_fence: Id,
     },

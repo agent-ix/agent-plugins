@@ -89,7 +89,7 @@ impl Owners for LabOwners {
         if self.mode == Mode::NoEffectBeforeAdmission {
             self.fenced.push(claim.clone());
             return Read::Verified(ProviderOutcome::NoEffect {
-                claim: claim.clone(),
+                claim: Box::new(claim.clone()),
                 receipt: id("sealed-no-effect"),
                 admission_fence: id("retired-dispatch-claim"),
             });
