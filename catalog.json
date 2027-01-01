@@ -258,8 +258,8 @@
       "visibility": "public",
       "group": "Engineering workflow",
       "description": "Plan, coordinate, and report team delivery.",
-      "version": "0.17.0",
-      "sha": "2704316f554f39c4a0311478861891a028639f0c",
+      "version": "0.17.1",
+      "sha": "0255280b61269007e2edd7c61f055f7f66c5e2d2",
       "skills": [
         "change-evidence",
         "code-lead",
@@ -280,7 +280,7 @@
         "team-retro",
         "ticket-triage"
       ],
-      "release": "v0.17.0"
+      "release": "v0.17.1"
     },
     {
       "name": "dev-tools",
