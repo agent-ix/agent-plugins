@@ -22,6 +22,11 @@ repository process before starting review.
 current and historical releases, and withdrawal revisions. `m73 candidate`
 takes the exact `Pin` JSON and verifies the Git base and head, catalogue and
 index blobs, listing scope, and historical digest and withdrawal constraints.
+Set `M73_CANONICAL_IX` to the local clean `ix` executable pinned by the
+archive checker, outside the catalogue checkout. The command generates the
+canonical index from the immutable candidate catalogue in an isolated
+directory and compares the complete index before admitting its native
+evidence. The executable is operator configuration.
 The existing archive checks supply the independent package evidence.
 
 `m73 inspect` reads a publisher identity from standard input and returns its

@@ -5,12 +5,17 @@ use std::{
 };
 
 use agent_plugins_m73::m73::{
-    EffectRequest, Event, Ingress, Owners, Read, Scope, trusted::TrustedCatalogue,
+    Decision, Effect, EffectRequest, Event, Facts, Id, Owners, Phase, Pin, PublisherOutcome, Read,
+    Role, Scope,
+    trusted::{HeldOwners, TrustedCatalogue},
 };
 use ix_trace_rs::trace;
 use serde_json::json;
 
-use crate::lab::{id, ingress, oid, owner, pin};
+use crate::lab::{
+    Lab, LabOwners, activation, applied, claim_proof, entry_id, history, id, ingress, oid, opening,
+    owner, permit, pin, scope,
+};
 
 fn git(repository: &Path, args: &[&str], input: Option<&str>) -> String {
     let mut child = Command::new("git")
@@ -38,93 +43,188 @@ fn git(repository: &Path, args: &[&str], input: Option<&str>) -> String {
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }
 
-fn write_fixture(repository: &Path, version: &str, digest: &str, left: bool, withdrawal: bool) {
-    let location = "https://github.com/acme/ix-modules";
-    let publisher = json!({ "name":"acme", "repository":location });
-    let artifacts = json!([{ "platform":"linux/x86_64", "digest":digest }]);
-    let release = json!({ "version":version, "release":{"artifacts":artifacts} });
-    let withdrawal = if withdrawal {
-        json!([{ "module":"acme/plugin", "version":"1.0.0", "digests":[format!("sha256:{}", oid('1') + &"1".repeat(24))],
-            "status":"blocked", "reason":"qualified original historical release", "revision":1 }])
-    } else {
-        json!([])
-    };
-    let source = json!({ "name":"agent-ix", "plugins":[], "publishers":[publisher], "withdrawals":withdrawal,
-        "modules":[{ "ix":{ "module":"plugin", "publisher":"acme", "published":release } }] });
-    let index = json!({ "schema_version":1, "publisher":"agent-ix", "publishers":[publisher], "withdrawals":withdrawal,
-        "entries":[{ "name":"plugin", "publisher":"acme", "version":version, "release":{"artifacts":artifacts} }] });
-    std::fs::write(repository.join("catalog.json"), source.to_string()).unwrap();
-    std::fs::write(repository.join("ix-index.json"), index.to_string()).unwrap();
-    let state = if left { "left" } else { "active" };
-    std::fs::write(repository.join("publishers/acme.md"), format!("# acme\n\n| Field | Value |\n|---|---|\n| GitHub account | acme |\n| Account ID | 1234567 |\n| Repository | {location} |\n| Claim | https://github.com/agent-ix/agent-plugins/pull/42 |\n| Proof | {location}/blob/{}/ix-publisher.txt |\n| Accepted | 2027-01-01 by catalogue-maintainer |\n| State | {state} |\n", oid('a'))).unwrap();
-}
-
-fn snapshot(repository: &Path, identity: &str, previous: Option<&str>) -> String {
-    git(
-        repository,
-        &["add", "catalog.json", "ix-index.json", "publishers/acme.md"],
-        None,
-    );
-    let tree = git(repository, &["write-tree"], None);
-    let parent = previous.map_or(String::new(), |oid| format!("parent {oid}\n"));
-    let object = format!("tree {tree}\n{parent}{identity}\n\nM73 catalogue fixture\n");
-    git(
-        repository,
-        &["hash-object", "-w", "-t", "commit", "--stdin"],
-        Some(&object),
+fn digest(value: char) -> String {
+    format!(
+        "sha256:{}",
+        std::iter::repeat_n(value, 64).collect::<String>()
     )
 }
 
-#[test]
-#[trace("FR-1627-AC-2", "FR-1627-AC-3", "FR-1627-AC-4")]
-fn native_git_history_supplies_retained_claim_and_historical_status_and_checks_candidate_scope() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path();
-    // Reuse the local trusted checkout's existing Git identity headers for inert test objects.
-    let identity_repo = std::env::var_os("M73_TEST_TRUSTED_CHECKOUT")
-        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
-    let upstream = git(
-        &identity_repo,
-        &["cat-file", "commit", "refs/remotes/origin/main"],
-        None,
-    );
-    let identity = upstream
-        .lines()
-        .filter(|line| line.starts_with("author ") || line.starts_with("committer "))
-        .take(2)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_eq!(identity.lines().count(), 2);
-    git(repo, &["init", "-q"], None);
-    git(
-        repo,
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/agent-ix/agent-plugins.git",
-        ],
-        None,
-    );
-    std::fs::create_dir(repo.join("publishers")).unwrap();
-    let digest = |value| {
-        format!(
-            "sha256:{}",
-            std::iter::repeat_n(value, 64).collect::<String>()
+struct NativeFixture {
+    directory: tempfile::TempDir,
+    ix: PathBuf,
+    identity: String,
+    main: String,
+}
+
+impl NativeFixture {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let ix = PathBuf::from(
+            std::env::var_os("M73_TEST_CANONICAL_IX")
+                .expect("provide the pinned clean ix binary in M73_TEST_CANONICAL_IX"),
+        );
+        let identity_repo = std::env::var_os("M73_TEST_TRUSTED_CHECKOUT")
+            .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+        let upstream = git(
+            &identity_repo,
+            &["cat-file", "commit", "refs/remotes/origin/main"],
+            None,
+        );
+        let identity = upstream
+            .lines()
+            .filter(|line| line.starts_with("author ") || line.starts_with("committer "))
+            .take(2)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(identity.lines().count(), 2);
+        let repo = directory.path();
+        git(repo, &["init", "-q"], None);
+        git(
+            repo,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/agent-ix/agent-plugins.git",
+            ],
+            None,
+        );
+        std::fs::create_dir(repo.join("publishers")).unwrap();
+        std::fs::create_dir(repo.join("scripts")).unwrap();
+        let checker = git(
+            &identity_repo,
+            &[
+                "cat-file",
+                "blob",
+                "refs/remotes/origin/main:scripts/review_modules.py",
+            ],
+            None,
+        );
+        std::fs::write(repo.join("scripts/review_modules.py"), checker).unwrap();
+        let mut fixture = Self {
+            directory,
+            ix,
+            identity,
+            main: String::new(),
+        };
+        fixture.write("1.0.0", '1', false, false);
+        let first = fixture.snapshot(None);
+        fixture.write("2.0.0", '2', false, true);
+        fixture.main = fixture.snapshot(Some(&first));
+        git(
+            fixture.repo(),
+            &["update-ref", "refs/remotes/origin/main", &fixture.main],
+            None,
+        );
+        fixture
+    }
+    fn repo(&self) -> &Path {
+        self.directory.path()
+    }
+    fn write(&self, version: &str, marker: char, left: bool, withdrawal: bool) {
+        let repo = self.repo();
+        let location = "https://github.com/acme/ix-modules";
+        let publisher = json!({ "name":"acme", "repository":location });
+        let release = |version: &str, marker, command: &str, location: &str| {
+            json!({ "version":version,
+            "release": { "artifacts":[{ "platform":"linux/x86_64", "digest":digest(marker), "location":location }],
+                "dependencies":[], "contributions":[{ "key":{ "kind":"command", "name":command }, "members":[] }] } })
+        };
+        let mut external = release(version, marker, "plugin", "plugin-linux.tar");
+        external["review"] = json!({ "reviewer":"fixture-maintainer", "date":"2027-01-01" });
+        let withdrawal = if withdrawal {
+            json!([{ "module":"acme/plugin", "version":"1.0.0", "digests":[digest('1')], "status":"blocked", "reason":"qualified original historical release", "revision":1 }])
+        } else {
+            json!([])
+        };
+        let source = json!({ "name":"agent-ix", "plugins":[], "publishers":[publisher], "withdrawals":withdrawal,
+            "modules":[
+                { "group":"Fixture", "description":"Outside module", "ix":{ "module":"plugin", "publisher":"acme", "published":external } },
+                { "group":"Fixture", "description":"Independent module", "repo":"agent-ix/unrelated", "ix":{ "module":"unrelated", "published":release("1.0.0", '4', "unrelated", "unrelated-linux.tar") } }
+            ] });
+        std::fs::write(repo.join("catalog.json"), source.to_string()).unwrap();
+        let generated = Command::new(&self.ix)
+            .current_dir(repo)
+            .env_clear()
+            .env("HOME", repo)
+            .env("PATH", "/usr/bin:/bin")
+            .env("IX_OFFICIAL_CATALOG", "off")
+            .env("IX_UPDATE_CHECK", "false")
+            .args([
+                "marketplace",
+                "index",
+                "catalog.json",
+                "--from-source-list",
+                "--output-dir",
+                ".",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            generated.status.success(),
+            "{}",
+            String::from_utf8_lossy(&generated.stderr)
+        );
+        let state = if left { "left" } else { "active" };
+        std::fs::write(repo.join("publishers/acme.md"), format!("# acme\n\n| Field | Value |\n|---|---|\n| GitHub account | acme |\n| Account ID | 1234567 |\n| Repository | {location} |\n| Claim | https://github.com/agent-ix/agent-plugins/pull/42 |\n| Proof | {location}/blob/{}/ix-publisher.txt |\n| Accepted | 2027-01-01 by catalogue-maintainer |\n| State | {state} |\n", oid('a'))).unwrap();
+    }
+    fn snapshot(&self, previous: Option<&str>) -> String {
+        let repo = self.repo();
+        git(
+            repo,
+            &[
+                "add",
+                "catalog.json",
+                "ix-index.json",
+                "publishers/acme.md",
+                "scripts/review_modules.py",
+            ],
+            None,
+        );
+        let tree = git(repo, &["write-tree"], None);
+        let parent = previous.map_or(String::new(), |oid| format!("parent {oid}\n"));
+        let object = format!(
+            "tree {tree}\n{parent}{}\n\nM73 catalogue fixture\n",
+            self.identity
+        );
+        git(
+            repo,
+            &["hash-object", "-w", "-t", "commit", "--stdin"],
+            Some(&object),
         )
-    };
-    write_fixture(repo, "1.0.0", &digest('1'), false, false);
-    let first = snapshot(repo, &identity, None);
-    write_fixture(repo, "2.0.0", &digest('2'), false, true);
-    let second = snapshot(repo, &identity, Some(&first));
-    git(
-        repo,
-        &["update-ref", "refs/remotes/origin/main", &second],
-        None,
-    );
-    let mut owners = TrustedCatalogue::open(repo).unwrap();
-    let joined = owners.history("acme").unwrap();
-    assert_eq!(joined.main, second);
+    }
+    fn pin(&self, head: String) -> Pin {
+        let mut pin = pin("3.0.0", '3');
+        pin.base = self.main.clone();
+        pin.manifest_tree = git(
+            self.repo(),
+            &["rev-parse", &format!("{head}:catalog.json")],
+            None,
+        );
+        pin.index_tree = git(
+            self.repo(),
+            &["rev-parse", &format!("{head}:ix-index.json")],
+            None,
+        );
+        pin.head = head;
+        pin
+    }
+    fn catalogue(&self) -> TrustedCatalogue {
+        let mut catalogue = TrustedCatalogue::open(self.repo()).unwrap();
+        catalogue.configure_index_tool(&self.ix).unwrap();
+        catalogue
+    }
+}
+
+#[test]
+#[ignore = "requires the clean archive-checker ix executable and an isolated local Git fixture"]
+#[trace("FR-1627-AC-2", "FR-1627-AC-3", "FR-1627-AC-4")]
+fn native_history_and_exact_candidate_join_independent_owners_at_the_application() {
+    let fixture = NativeFixture::new();
+    let catalogue = fixture.catalogue();
+    let joined = catalogue.history("acme").unwrap();
+    assert_eq!(joined.main, fixture.main);
     assert_eq!(joined.publisher.as_ref().unwrap().account_id, "1234567");
     assert_eq!(
         joined
@@ -137,6 +237,7 @@ fn native_git_history_supplies_retained_claim_and_historical_status_and_checks_c
     assert_eq!(joined.previously_listed.len(), 2);
     assert_eq!(joined.withdrawals[0].status, "blocked");
     assert!(joined.withdrawals[0].digests.contains(&digest('1')));
+
     let duplicate = ingress(
         "duplicate",
         Scope {
@@ -149,52 +250,182 @@ fn native_git_history_supplies_retained_claim_and_historical_status_and_checks_c
             owner: owner(),
         },
     );
-    assert_eq!(owners.authenticate_ingress(&duplicate), Read::Conflicting);
-
-    write_fixture(repo, "3.0.0", &digest('3'), false, true);
-    let candidate = snapshot(repo, &identity, Some(&second));
-    let mut pin = pin("3.0.0", '3');
-    pin.base = second;
-    pin.head = candidate.clone();
-    pin.manifest_tree = git(
-        repo,
-        &["rev-parse", &format!("{candidate}:catalog.json")],
-        None,
-    );
-    pin.index_tree = git(
-        repo,
-        &["rev-parse", &format!("{candidate}:ix-index.json")],
-        None,
-    );
-    let checked = owners.candidate(&pin).unwrap();
-    assert_eq!(checked.head, candidate);
+    let mut held = catalogue.with_owners(HeldOwners);
+    assert_eq!(held.authenticate_ingress(&duplicate), Read::Conflicting);
+    fixture.write("3.0.0", '3', false, true);
+    let pin = fixture.pin(fixture.snapshot(Some(&fixture.main)));
+    let checked = held.catalogue().candidate(&pin).unwrap();
+    assert_eq!(checked.head, pin.head);
     assert_eq!(checked.release, pin.release);
-    let ingress: Ingress = ingress(
-        "candidate",
-        duplicate.scope.clone(),
+
+    let mut lab = Lab::new();
+    let mut claimed = owner();
+    claimed.account = Id {
+        issuer: "github.com".into(),
+        id: "1234567".into(),
+    };
+    let (mut reserve, mut facts) = opening("reserve");
+    reserve.event = Event::E294 {
+        name: "acme".into(),
+        owner: claimed.clone(),
+    };
+    if let Facts::Reservation { owner, .. } = &mut facts {
+        *owner = claimed.clone();
+    }
+    applied(
+        lab.observe(
+            &reserve,
+            Role::Publisher,
+            claimed.account.clone(),
+            Some(facts),
+        ),
+        Phase::Proposed,
+    );
+    let (proof, mut facts) = claim_proof();
+    if let Facts::Ownership { owner, .. } = &mut facts {
+        *owner = claimed.clone();
+    }
+    applied(
+        lab.observe(
+            &proof,
+            Role::CatalogueController,
+            id("controller"),
+            Some(facts),
+        ),
+        Phase::ClaimPending,
+    );
+    let (activation, mut facts) = activation(false);
+    if let Facts::Publisher {
+        outcome: PublisherOutcome::ClaimRecorded { current, .. },
+        ..
+    } = &mut facts
+    {
+        *current = claimed.clone();
+    }
+    applied(
+        lab.observe(&activation, Role::Maintainer, id("maintainer"), Some(facts)),
+        Phase::Claimed,
+    );
+
+    let proposal = ingress(
+        "native-candidate",
+        lab.entry_scope(),
         Event::E296 { pin: pin.clone() },
     );
-    assert_eq!(owners.authenticate_ingress(&ingress), Read::Unavailable);
     let operation = EffectRequest {
-        original: ingress.request,
-        scope: ingress.scope,
-        effect: agent_plugins_m73::m73::Effect::RequestReview { pin: pin.clone() },
+        original: proposal.request.clone(),
+        scope: proposal.scope.clone(),
+        effect: Effect::RequestReview { pin: pin.clone() },
     };
-    assert_eq!(owners.permission(&operation), Read::Unavailable);
-    pin.index_tree = oid('f');
-    assert!(owners.candidate(&pin).is_err());
+    assert_eq!(held.authenticate_ingress(&proposal), Read::Unavailable);
+    assert_eq!(held.permission(&operation), Read::Unavailable);
+    let permission = permit(&operation);
+    let mut independent = LabOwners {
+        permission: Some(permission.clone()),
+        ..LabOwners::default()
+    };
+    independent.set(
+        &proposal,
+        Role::Publisher,
+        claimed.account.clone(),
+        Some(Facts::Submission {
+            pin: pin.clone(),
+            owner: claimed,
+            checked_scope: id("independent-adapter-does-not-own-local-proof"),
+            history: history([]),
+            review: None,
+            permission: Box::new(permission),
+            supersession: None,
+        }),
+    );
+    let mut joined = fixture.catalogue().with_owners(independent);
+    assert!(matches!(
+        joined.authenticate_ingress(&proposal),
+        Read::Verified(_)
+    ));
+    let Read::Verified(readback) = joined.ingress(&proposal) else {
+        panic!("native and independent evidence did not join");
+    };
+    let Facts::Submission {
+        checked_scope,
+        history,
+        ..
+    } = readback.facts
+    else {
+        panic!("unexpected owner record")
+    };
+    assert_eq!(history.catalogue_revision, pin.base);
+    assert_eq!(
+        history
+            .releases
+            .iter()
+            .map(|item| item.release.version.as_str())
+            .collect::<Vec<_>>(),
+        ["1.0.0", "2.0.0"]
+    );
+    assert!(history.releases.iter().all(|item| item.entry == entry_id()));
+    let accepted = lab.controller.observe(&mut joined, &proposal).unwrap();
+    assert!(
+        matches!(&accepted.result, Decision::Applied { evidence, intents, .. } if evidence.contains(&checked_scope) && evidence.contains(&history.reference) && intents.len() == 1)
+    );
+    applied(accepted, Phase::Reviewing);
+    assert_eq!(lab.entry().candidate, Some(pin));
 
-    write_fixture(repo, "2.0.0", &digest('2'), true, true);
-    let left = snapshot(repo, &identity, Some(&owners.baseline().main));
+    fixture.write("2.0.0", '2', true, true);
+    let left = fixture.snapshot(Some(&fixture.main));
     git(
-        repo,
+        fixture.repo(),
         &["update-ref", "refs/remotes/origin/main", &left],
         None,
     );
-    let left = TrustedCatalogue::open(repo)
+    let left = TrustedCatalogue::open(fixture.repo())
         .unwrap()
         .history("acme")
         .unwrap();
     assert_eq!(left.publisher.unwrap().state, "left");
     assert_eq!(left.previously_listed.len(), 2);
+}
+
+#[test]
+#[ignore = "requires the clean archive-checker ix executable and an isolated local Git fixture"]
+#[trace("FR-1627-AC-2", "FR-1627-AC-3")]
+fn canonical_index_rejects_unrelated_package_location_or_source_changes_before_owner_read() {
+    let fixture = NativeFixture::new();
+    fixture.write("3.0.0", '3', false, true);
+    let canonical = std::fs::read_to_string(fixture.repo().join("ix-index.json")).unwrap();
+    let catalogue = fixture.catalogue();
+    let unchanged = fixture.pin(fixture.snapshot(Some(&fixture.main)));
+    assert_eq!(
+        catalogue.candidate(&unchanged).unwrap().head,
+        unchanged.head
+    );
+    for (before, after) in [
+        ("unrelated-linux.tar", "tampered-linux.tar"),
+        ("agent-ix/unrelated", "agent-ix/not-the-original"),
+    ] {
+        assert_eq!(canonical.matches(before).count(), 1);
+        std::fs::write(
+            fixture.repo().join("ix-index.json"),
+            canonical.replacen(before, after, 1),
+        )
+        .unwrap();
+        let pin = fixture.pin(fixture.snapshot(Some(&fixture.main)));
+        let error = catalogue.candidate(&pin).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("candidate index differs from canonical catalogue projection"),
+            "{error}"
+        );
+        let proposal = ingress(
+            "unrelated-index-tamper",
+            Scope {
+                entry: Some(entry_id()),
+                ..scope(Some(3), None)
+            },
+            Event::E296 { pin },
+        );
+        let mut owners = fixture.catalogue().with_owners(HeldOwners);
+        assert_eq!(owners.authenticate_ingress(&proposal), Read::Conflicting);
+    }
 }

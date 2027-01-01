@@ -6,11 +6,12 @@ use std::{
 };
 
 use agent_plugins_m73::m73::{
-    Controller, Decision, EffectRequest, Id, Ingress, IntentKey, Pin, trusted::TrustedCatalogue,
+    Controller, Decision, EffectRequest, Id, Ingress, IntentKey, Pin,
+    trusted::{HeldOwners, TrustedCatalogue},
 };
 use serde::{Serialize, de::DeserializeOwned};
 
-const USAGE: &str = "Usage: m73 <baseline|history|candidate|inspect|observe|prepare|drive>\nSet M73_TRUSTED_CHECKOUT to the trusted agent-plugins checkout and M73_DATABASE to its private database.\nCommands other than baseline read one JSON request from stdin. A held or refused decision exits 2.";
+const USAGE: &str = "Usage: m73 <baseline|history|candidate|inspect|observe|prepare|drive>\nSet M73_TRUSTED_CHECKOUT to the trusted agent-plugins checkout and M73_DATABASE to its private database.\nSet M73_CANONICAL_IX to the clean archive-checker executable for canonical index validation.\nCommands other than baseline read one JSON request from stdin. A held or refused decision exits 2.";
 const MAX_INPUT: u64 = 1_048_576;
 
 fn request<T: DeserializeOwned>() -> Result<T, Box<dyn std::error::Error>> {
@@ -52,21 +53,27 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     ) {
         return Err(USAGE.into());
     }
-    let mut owners = TrustedCatalogue::open(&configured("M73_TRUSTED_CHECKOUT")?)?;
+    let mut catalogue = TrustedCatalogue::open(&configured("M73_TRUSTED_CHECKOUT")?)?;
     if command == "baseline" {
-        output(owners.baseline())?;
+        output(catalogue.baseline())?;
         return Ok(ExitCode::SUCCESS);
     }
     if command == "history" {
-        output(&owners.history(&request::<String>()?)?)?;
+        output(&catalogue.history(&request::<String>()?)?)?;
         return Ok(ExitCode::SUCCESS);
     }
+    if command != "inspect"
+        && let Some(path) = env::var_os("M73_CANONICAL_IX")
+    {
+        catalogue.configure_index_tool(&PathBuf::from(path))?;
+    }
     if command == "candidate" {
-        output(&owners.candidate(&request::<Pin>()?)?)?;
+        output(&catalogue.candidate(&request::<Pin>()?)?)?;
         return Ok(ExitCode::SUCCESS);
     }
     let database = configured("M73_DATABASE")?;
-    owners.check_store(&database)?;
+    catalogue.check_store(&database)?;
+    let mut owners = catalogue.with_owners(HeldOwners);
     let mut controller = Controller::open(&database)?;
     let result = match command.as_str() {
         "inspect" => {
@@ -74,7 +81,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             if let Some(view) = controller.inspect(&identity)? {
                 output(&serde_json::json!({"source": "m73", "publisher": view}))?;
             } else if identity.issuer == "agent-ix/agent-plugins" {
-                let history = owners.history(&identity.id)?;
+                let history = owners.catalogue().history(&identity.id)?;
                 if history.publisher.is_some() || !history.previously_listed.is_empty() {
                     output(&serde_json::json!({"source":"native_catalogue", "history": history}))?;
                 } else {

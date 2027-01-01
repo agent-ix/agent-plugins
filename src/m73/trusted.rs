@@ -2,16 +2,18 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Artifact, Authority, DispatchClaim, EffectRequest, Error, ErrorCode, Event, Ingress, Owners,
-    Permission, Pin, ProviderOutcome, Read, Release, VerifiedIngress,
+    Artifact, Authority, DispatchClaim, EffectRequest, Error, ErrorCode, Event, Facts, HistoryCut,
+    Id, Ingress, ListedRelease, Owners, Permission, Pin, ProviderOutcome, Read, Release,
+    ReviewCustody, ReviewQuery, VerifiedIngress,
 };
 
 /// Immutable working inputs read from official main, independent of a proposed checkout.
@@ -28,7 +30,25 @@ pub struct CatalogueBaseline {
 pub struct TrustedCatalogue {
     repository: PathBuf,
     baseline: CatalogueBaseline,
+    index_tool: Option<PathBuf>,
 }
+
+/// M73's local Git authority combined with separately configured owner readbacks.
+pub struct CatalogueOwners<O> {
+    catalogue: TrustedCatalogue,
+    owners: O,
+    checked: Option<CheckedSubmission>,
+}
+
+struct CheckedSubmission {
+    original: Ingress,
+    proof: Id,
+    history: HistoryCut,
+    publisher: Option<NativePublisher>,
+}
+
+/// Default CLI owner boundary before protected providers are qualified.
+pub struct HeldOwners;
 
 /// Native claim facts read from the immutable catalogue and publisher record.
 #[derive(Clone, Debug, Serialize)]
@@ -184,7 +204,68 @@ impl TrustedCatalogue {
         Ok(Self {
             repository,
             baseline,
+            index_tool: None,
         })
+    }
+
+    /// Configure the trusted, local ix executable pinned by the existing archive checker.
+    /// The candidate supplies only Git blobs and never selects a program to execute.
+    pub fn configure_index_tool(&mut self, executable: &Path) -> Result<(), Error> {
+        if !executable.is_absolute() {
+            return Err(Error::new(
+                ErrorCode::Input,
+                "configure an absolute path to the trusted ix executable",
+            ));
+        }
+        let executable = executable
+            .canonicalize()
+            .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        if !executable.is_file() || executable.starts_with(&self.repository) {
+            return Err(Error::new(
+                ErrorCode::Input,
+                "keep the trusted ix executable outside the catalogue checkout",
+            ));
+        }
+        let checker = self.blob(&self.baseline.main, "scripts/review_modules.py")?;
+        let source = git(&self.repository, &["cat-file", "blob", &checker])?;
+        let mut pins = source.lines().filter_map(|line| {
+            line.strip_prefix("IX_REVISION = \"")
+                .and_then(|rest| rest.strip_suffix('"'))
+        });
+        let revision = pins
+            .next()
+            .filter(|revision| object_id(revision))
+            .filter(|_| pins.next().is_none())
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::Git,
+                    "archive checker does not declare one trusted ix revision",
+                )
+            })?;
+        let workspace =
+            tempfile::tempdir().map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        let version = run_ix(&executable, workspace.path(), &["version", "--json"])?;
+        let version: Value = serde_json::from_slice(&version)
+            .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        if version.get("revision").and_then(Value::as_str) != Some(revision)
+            || version.get("source_state").and_then(Value::as_str) != Some("clean")
+        {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "ix does not match the clean archive-checker revision",
+            ));
+        }
+        self.index_tool = Some(executable);
+        Ok(())
+    }
+
+    /// Provide an independent, trusted owner adapter while retaining local Git validation.
+    pub fn with_owners<O: Owners>(self, owners: O) -> CatalogueOwners<O> {
+        CatalogueOwners {
+            catalogue: self,
+            owners,
+            checked: None,
+        }
     }
 
     /// Attributes Git facts to the exact immutable catalogue and index blobs.
@@ -296,12 +377,17 @@ impl TrustedCatalogue {
 
     /// Validate native catalogue scope, history and exact source/index pin before owner review.
     pub fn candidate(&self, pin: &Pin) -> Result<NativeCandidate, Error> {
+        self.evaluate_candidate(pin).map(|(candidate, _)| candidate)
+    }
+
+    fn evaluate_candidate(&self, pin: &Pin) -> Result<(NativeCandidate, NativeHistory), Error> {
         if !pin.valid() || pin.base != self.baseline.main {
             return Err(Error::new(
                 ErrorCode::Input,
                 "invalid candidate or stale trusted catalogue base",
             ));
         }
+        self.check_current_main()?;
         git(
             &self.repository,
             &["merge-base", "--is-ancestor", &pin.base, &pin.head],
@@ -314,6 +400,7 @@ impl TrustedCatalogue {
                 "candidate manifest or index differs from the pin",
             ));
         }
+        self.verify_index(&catalogue_blob, &index_blob)?;
         let (publisher, _) = pin
             .release
             .module
@@ -323,6 +410,7 @@ impl TrustedCatalogue {
         if publisher != "agent-ix"
             && !history
                 .publisher
+                .as_ref()
                 .is_some_and(|record| record.state == "active")
         {
             return Err(Error::new(
@@ -404,13 +492,65 @@ impl TrustedCatalogue {
                 ));
             }
         }
-        Ok(NativeCandidate {
-            catalogue_base: pin.base.clone(),
-            head: pin.head.clone(),
-            catalogue_blob,
-            index_blob,
-            release: pin.release.clone(),
-        })
+        Ok((
+            NativeCandidate {
+                catalogue_base: pin.base.clone(),
+                head: pin.head.clone(),
+                catalogue_blob,
+                index_blob,
+                release: pin.release.clone(),
+            },
+            history,
+        ))
+    }
+
+    fn check_current_main(&self) -> Result<(), Error> {
+        let current = git(
+            &self.repository,
+            &["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"],
+        )?;
+        if current.trim() == self.baseline.main {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::Git,
+                "trusted catalogue main moved during evidence collection",
+            ))
+        }
+    }
+
+    fn verify_index(&self, source: &str, proposed: &str) -> Result<(), Error> {
+        let executable = self
+            .index_tool
+            .as_ref()
+            .ok_or_else(|| Error::new(ErrorCode::Git, "canonical index checker is unavailable"))?;
+        let work =
+            tempfile::tempdir().map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        let catalogue = git(&self.repository, &["cat-file", "blob", source])?;
+        let proposed = git(&self.repository, &["cat-file", "blob", proposed])?;
+        fs::write(work.path().join("catalog.json"), catalogue)
+            .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        run_ix(
+            executable,
+            work.path(),
+            &[
+                "marketplace",
+                "index",
+                "catalog.json",
+                "--from-source-list",
+                "--output-dir",
+                ".",
+            ],
+        )?;
+        let actual = fs::read(work.path().join("ix-index.json"))
+            .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        if actual != proposed.as_bytes() {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate index differs from canonical catalogue projection",
+            ));
+        }
+        Ok(())
     }
 
     /// Store custody must be configured outside the checkout that supplies evidence.
@@ -444,15 +584,169 @@ impl TrustedCatalogue {
     }
 }
 
-impl Owners for TrustedCatalogue {
-    fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority> {
-        match &input.event {
-            Event::E294 { name, .. } if !matches!(self.publisher(name), Ok(None)) => {
-                Read::Conflicting
-            }
-            Event::E296 { pin } if self.candidate(pin).is_err() => Read::Conflicting,
-            _ => Read::Unavailable,
+impl<O: Owners> CatalogueOwners<O> {
+    /// Access native history and candidate readbacks without granting an effect.
+    pub fn catalogue(&self) -> &TrustedCatalogue {
+        &self.catalogue
+    }
+
+    fn check_submission(&self, input: &Ingress, pin: &Pin) -> Read<CheckedSubmission> {
+        let Some(entry) = input.scope.entry.as_ref() else {
+            return Read::Conflicting;
+        };
+        if self.catalogue.index_tool.is_none() {
+            return Read::Unavailable;
         }
+        let Ok((candidate, history)) = self.catalogue.evaluate_candidate(pin) else {
+            return Read::Conflicting;
+        };
+        let issuer = "agent-ix/agent-plugins";
+        let reference = Id {
+            issuer: issuer.into(),
+            id: format!("history:{}:{}", history.main, pin.release.module),
+        };
+        let releases = history
+            .previously_listed
+            .into_iter()
+            .filter(|item| item.module == pin.release.module)
+            .map(|release| ListedRelease {
+                entry: entry.clone(),
+                release,
+            })
+            .collect();
+        let proof = Id {
+            issuer: issuer.into(),
+            id: format!(
+                "candidate:{}:{}:{}:{}",
+                candidate.catalogue_base,
+                candidate.head,
+                candidate.catalogue_blob,
+                candidate.index_blob
+            ),
+        };
+        Read::Verified(CheckedSubmission {
+            original: input.clone(),
+            proof,
+            history: HistoryCut {
+                reference,
+                catalogue_revision: history.main,
+                releases,
+            },
+            publisher: history.publisher,
+        })
+    }
+
+    fn check_review_effect(&self, request: &EffectRequest) -> Read<()> {
+        let pin = match &request.effect {
+            super::Effect::RequestReview { pin }
+            | super::Effect::SupersedeReview {
+                replacement: pin, ..
+            } => pin,
+            _ => return Read::Verified(()),
+        };
+        if self.catalogue.index_tool.is_none() {
+            return Read::Unavailable;
+        }
+        if self.checked.as_ref().is_some_and(|checked| checked.original.request == request.original
+            && checked.original.scope == request.scope && matches!(&checked.original.event, Event::E296 { pin: selected } if selected == pin))
+        {
+            return match self.catalogue.check_current_main() { Ok(()) => Read::Verified(()), Err(_) => Read::Conflicting };
+        }
+        match self.catalogue.candidate(pin) {
+            Ok(_) => Read::Verified(()),
+            Err(_) => Read::Conflicting,
+        }
+    }
+}
+
+impl<O: Owners> Owners for CatalogueOwners<O> {
+    fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority> {
+        self.checked = None;
+        match &input.event {
+            Event::E294 { name, .. } if !matches!(self.catalogue.publisher(name), Ok(None)) => {
+                return Read::Conflicting;
+            }
+            Event::E296 { pin } => match self.check_submission(input, pin) {
+                Read::Verified(checked) => self.checked = Some(checked),
+                Read::Unavailable => return Read::Unavailable,
+                Read::Conflicting => return Read::Conflicting,
+            },
+            _ => {}
+        }
+        self.owners.authenticate_ingress(input)
+    }
+
+    fn ingress(&mut self, input: &Ingress) -> Read<VerifiedIngress> {
+        let Event::E296 { pin } = &input.event else {
+            return self.owners.ingress(input);
+        };
+        let checked = match self.checked.as_ref() {
+            Some(checked) if checked.original == *input => checked,
+            _ => return Read::Unavailable,
+        };
+        if self.catalogue.check_current_main().is_err() {
+            return Read::Conflicting;
+        }
+        let mut verified = match self.owners.ingress(input) {
+            Read::Verified(verified) => verified,
+            other => return other,
+        };
+        let Facts::Submission {
+            pin: owner_pin,
+            owner,
+            checked_scope,
+            history,
+            ..
+        } = &mut verified.facts
+        else {
+            return Read::Conflicting;
+        };
+        if verified.original != *input
+            || owner_pin != pin
+            || owner.source != pin.source
+            || checked
+                .publisher
+                .as_ref()
+                .is_some_and(|record| record.account_id != owner.account.id)
+        {
+            return Read::Conflicting;
+        }
+        *checked_scope = checked.proof.clone();
+        *history = checked.history.clone();
+        verified
+            .evidence
+            .extend([checked.proof.clone(), checked.history.reference.clone()]);
+        Read::Verified(verified)
+    }
+
+    fn permission(&mut self, request: &EffectRequest) -> Read<Permission> {
+        match self.check_review_effect(request) {
+            Read::Verified(()) => self.owners.permission(request),
+            Read::Unavailable => Read::Unavailable,
+            Read::Conflicting => Read::Conflicting,
+        }
+    }
+
+    fn reconcile_or_fence(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+        self.owners.reconcile_or_fence(claim)
+    }
+
+    fn review_custody(&mut self, query: &ReviewQuery) -> Read<ReviewCustody> {
+        self.owners.review_custody(query)
+    }
+
+    fn dispatch_if_current(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+        match self.check_review_effect(&claim.permission.request) {
+            Read::Verified(()) => self.owners.dispatch_if_current(claim),
+            Read::Unavailable => Read::Unavailable,
+            Read::Conflicting => Read::Conflicting,
+        }
+    }
+}
+
+impl Owners for HeldOwners {
+    fn authenticate_ingress(&mut self, _: &Ingress) -> Read<Authority> {
+        Read::Unavailable
     }
     fn ingress(&mut self, _: &Ingress) -> Read<VerifiedIngress> {
         Read::Unavailable
@@ -469,6 +763,27 @@ impl Owners for TrustedCatalogue {
     fn dispatch_if_current(&mut self, _: &DispatchClaim) -> Read<ProviderOutcome> {
         Read::Unavailable
     }
+}
+
+fn run_ix(executable: &Path, cwd: &Path, args: &[&str]) -> Result<Vec<u8>, Error> {
+    let result = Command::new(executable)
+        .current_dir(cwd)
+        .env_clear()
+        .env("HOME", cwd)
+        .env("PATH", "/usr/bin:/bin")
+        .env("IX_OFFICIAL_CATALOG", "off")
+        .env("IX_UPDATE_CHECK", "false")
+        .stdin(Stdio::null())
+        .args(args)
+        .output()
+        .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+    if !result.status.success() {
+        return Err(Error::new(
+            ErrorCode::Git,
+            format!("trusted ix check failed: {}", result.status),
+        ));
+    }
+    Ok(result.stdout)
 }
 
 fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
