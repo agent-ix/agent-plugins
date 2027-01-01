@@ -388,6 +388,7 @@ pub fn activation(v2: bool) -> (Ingress, Facts) {
 pub struct Lab {
     pub controller: Controller,
     pub owners: LabOwners,
+    pub last_delivery: Option<Delivery>,
     path: PathBuf,
     _directory: TempDir,
 }
@@ -402,6 +403,7 @@ impl Lab {
         Self {
             controller: Controller::open(&path).unwrap(),
             owners: LabOwners::default(),
+            last_delivery: None,
             path,
             _directory: directory,
         }
@@ -417,7 +419,9 @@ impl Lab {
         facts: Option<Facts>,
     ) -> Delivery {
         self.owners.set(input, role, actor, facts);
-        self.controller.observe(&mut self.owners, input).unwrap()
+        let delivery = self.controller.observe(&mut self.owners, input).unwrap();
+        self.last_delivery = Some(delivery.clone());
+        delivery
     }
     pub fn active(&mut self) {
         let (reserve, facts) = opening("reserve");

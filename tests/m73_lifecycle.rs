@@ -143,6 +143,7 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
         None,
         history([original.release.clone()]),
     );
+    lab.admitted(&candidate);
     let block = lab.status(
         StatusAction::Blocked,
         "emergency-block",
@@ -639,3 +640,422 @@ fn racing_first_publisher_observations_share_one_store_commit() {
     assert_eq!(deliveries[0].result, deliveries[1].result);
     assert_eq!(lab.view().revision, 3);
 }
+
+#[path = "m73/rows.rs"]
+mod rows;
+
+#[test]
+#[trace("FR-1627-AC-2", "FR-1627-AC-3")]
+fn publication_joins_the_exact_admitted_effect_and_original_readback() {
+    let mut lab = Lab::new();
+    lab.active();
+    let pin = pin("1.0.0", '1');
+    let (candidate, _) = lab.submit(&pin, "proposal", None, history([]));
+    let acceptance = lab.accept(&candidate, &pin, "candidate-review");
+    let original = id("publish-request");
+    let release_history = history([]);
+    let eligibility = id("exact-version-status");
+    let request = EffectRequest {
+        original: original.clone(),
+        scope: lab.entry_scope(),
+        effect: Effect::Publish {
+            acceptance: acceptance.clone(),
+            pin: pin.clone(),
+            history: release_history.clone(),
+            version_clear: eligibility.clone(),
+        },
+    };
+    let permission = permit(&request);
+    let key = IntentKey {
+        original: original.clone(),
+        permission: permission.reference.clone(),
+    };
+    let receipt = provider_receipt(&request);
+    let fake = EffectWitness {
+        claim: DispatchClaim {
+            key,
+            permission,
+            attempt: 1,
+            catalogue_revision: request.scope.expected,
+        },
+        receipt: receipt.clone(),
+        admission: None,
+    };
+    let mut input = ingress(
+        "publication",
+        request.scope.clone(),
+        Event::E298 {
+            acceptance: acceptance.clone(),
+            publication: receipt.clone(),
+        },
+    );
+    input.request = original;
+    let facts = |effect| Facts::Published {
+        effect: Box::new(effect),
+        receipt: receipt.clone(),
+        acceptance: acceptance.clone(),
+        owner: owner(),
+        commit: catalogue(Some(&pin)),
+        history: release_history.clone(),
+        version_clear: eligibility.clone(),
+    };
+    check_held(
+        lab.observe(
+            &input,
+            Role::Maintainer,
+            id("maintainer"),
+            Some(facts(fake)),
+        ),
+        Reason::OriginalUncertain,
+    );
+    assert!(lab.entry().offering.is_none());
+    let effect = lab.apply_effect(&request);
+    let mut incoherent = effect.clone();
+    incoherent.receipt = id("unrelated-provider-result");
+    let mut wrong = input.clone();
+    wrong.occurrence = id("wrong-publication-receipt");
+    check_refused(
+        lab.observe(
+            &wrong,
+            Role::Maintainer,
+            id("maintainer"),
+            Some(facts(incoherent)),
+        ),
+        Reason::InvalidPublication,
+    );
+    assert!(lab.entry().offering.is_none());
+    applied(
+        lab.observe(
+            &input,
+            Role::Maintainer,
+            id("maintainer"),
+            Some(facts(effect)),
+        ),
+        Phase::Listed,
+    );
+    assert_eq!(lab.entry().offering.unwrap().release, pin.release);
+    assert_eq!((lab.owners.calls, lab.owners.writes), (2, 2));
+}
+
+#[test]
+#[trace("FR-1627-AC-2", "FR-1627-AC-4")]
+fn supersession_settles_separately_and_only_missing_admission_is_reconciled() {
+    let mut lab = Lab::new();
+    lab.active();
+    let old = pin("1.0.0", '1');
+    let (original, _) = lab.submit(&old, "old-candidate", None, history([]));
+    let admitted = lab.admitted(&original);
+    let review = ReviewCustody::Transferred {
+        original: id("exact-m45-transfer"),
+        review: admitted.review,
+        round: admitted.round,
+        candidate: old.proposal.clone(),
+        request: original.request,
+        head: old.head,
+        findings: std::collections::BTreeSet::from([id("carried-finding")]),
+        posting: id("transferred-posting"),
+    };
+    let replacement = pin("2.0.0", '2');
+    let (input, admission) = lab.submit(&replacement, "replacement", Some(review), history([]));
+    let supersession = IntentKey {
+        original: input.request.clone(),
+        permission: lab
+            .owners
+            .additional_permissions
+            .last()
+            .unwrap()
+            .reference
+            .clone(),
+    };
+    check_held(
+        lab.controller.drive(&mut lab.owners, &admission).unwrap(),
+        Reason::EvidenceUnavailable,
+    );
+    assert_eq!(lab.owners.calls, 1);
+    assert!(matches!(
+        lab.controller
+            .drive(&mut lab.owners, &supersession)
+            .unwrap()
+            .result,
+        Decision::Committed { .. }
+    ));
+    lab.owners.mode = Mode::LostReply;
+    check_held(
+        lab.controller.drive(&mut lab.owners, &admission).unwrap(),
+        Reason::OriginalUncertain,
+    );
+    lab.reopen();
+    assert!(
+        lab.controller
+            .drive(&mut lab.owners, &supersession)
+            .unwrap()
+            .replay
+    );
+    assert!(matches!(
+        lab.controller
+            .drive(&mut lab.owners, &admission)
+            .unwrap()
+            .result,
+        Decision::Committed { .. }
+    ));
+    let mut original_keys: Vec<_> = lab
+        .owners
+        .replies
+        .iter()
+        .filter_map(|result| match result {
+            ProviderOutcome::Committed { effect } if effect.claim.key.original == input.request => {
+                Some(effect.claim.permission.provider_key.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    original_keys.sort();
+    original_keys.dedup();
+    assert_eq!(original_keys.len(), 2);
+    assert_eq!((lab.owners.calls, lab.owners.writes), (3, 3));
+}
+
+#[test]
+#[trace("FR-1627-AC-1", "FR-1627-AC-2", "FR-1627-AC-3")]
+fn historical_version_status_advances_without_replacing_the_current_offering() {
+    let mut lab = Lab::new();
+    lab.active();
+    let old = lab.listing('1');
+    let new = pin("2.0.0", '2');
+    let (candidate, _) = lab.submit(&new, "replacement", None, history([old.release.clone()]));
+    let acceptance = lab.accept(&candidate, &new, "replacement-review");
+    lab.publish(
+        &new,
+        acceptance,
+        "new-publish",
+        history([old.release.clone()]),
+    );
+    let future = pin("3.0.0", '3');
+    lab.submit(
+        &future,
+        "another-candidate",
+        None,
+        history([old.release.clone(), new.release.clone()]),
+    );
+    let before = lab.entry();
+    let mark = id("old-emergency-block");
+    let input = ingress(
+        "target-old",
+        lab.entry_scope(),
+        Event::E299 {
+            receipt: mark.clone(),
+            action: StatusAction::Blocked,
+        },
+    );
+    let receipt = status_receipt(
+        mark,
+        input.request.clone(),
+        old.release.clone(),
+        1,
+        StatusAction::Blocked,
+        None,
+    );
+    let request = EffectRequest {
+        original: input.request.clone(),
+        scope: input.scope.clone(),
+        effect: Effect::Status {
+            target: receipt.target.clone(),
+            action: receipt.action,
+            status_revision: receipt.expected,
+            lifted_cause: None,
+            commit: receipt.catalogue.clone(),
+        },
+    };
+    lab.apply_effect(&request);
+    let result = lab.observe(
+        &input,
+        Role::Maintainer,
+        id("maintainer"),
+        Some(Facts::Status {
+            receipt: receipt.clone(),
+            history: history([old.release.clone(), new.release]),
+        }),
+    );
+    assert!(
+        matches!(result.result, Decision::Applied { transitions, events, .. } if transitions.is_empty() && events.len() == 1)
+    );
+    let after = lab.entry();
+    assert_eq!(after.phase, Phase::Reviewing);
+    assert_eq!(before.candidate, after.candidate);
+    assert_eq!(before.offering, after.offering);
+    assert_eq!(after.historical_offerings[0].condition, Condition::Blocked);
+    assert_eq!(after.historical_offerings[0].status_revision, 2);
+    assert_eq!(
+        after.historical_offerings[0].status_receipt,
+        Some(receipt.identity)
+    );
+}
+
+#[test]
+#[trace("FR-1627-AC-2")]
+fn departure_dispatch_refuses_a_missing_historical_release_disposition() {
+    let mut lab = Lab::new();
+    lab.active();
+    let old = lab.listing('1');
+    let new = pin("2.0.0", '2');
+    let (candidate, _) = lab.submit(&new, "replacement", None, history([old.release.clone()]));
+    let acceptance = lab.accept(&candidate, &new, "replacement-review");
+    lab.publish(
+        &new,
+        acceptance,
+        "new-publish",
+        history([old.release.clone()]),
+    );
+    let calls = lab.owners.calls;
+    let original = id("leave-provider-effect");
+    let current = status_receipt(
+        id("current-advisory"),
+        original.clone(),
+        new.release.clone(),
+        1,
+        StatusAction::Advisory,
+        None,
+    );
+    let older = status_receipt(
+        id("old-block"),
+        original.clone(),
+        old.release.clone(),
+        1,
+        StatusAction::Blocked,
+        None,
+    );
+    let request = |dispositions| EffectRequest {
+        original: original.clone(),
+        scope: scope(Some(3), None),
+        effect: Effect::Publisher {
+            action: PublisherAction::Removed,
+            owner: owner(),
+            successor: None,
+            proof: id("departure-authority"),
+            commit: catalogue(None),
+            departure: Some(Box::new(DeparturePlan::Involuntary {
+                history: history([old.release.clone(), new.release.clone()]),
+                dispositions,
+            })),
+        },
+    };
+    let incomplete = request(vec![current.clone()]);
+    lab.owners.permission = Some(permit(&incomplete));
+    check_held(
+        lab.controller
+            .prepare(&mut lab.owners, &incomplete)
+            .unwrap(),
+        Reason::IncompleteHistory,
+    );
+    assert_eq!(lab.owners.calls, calls);
+    lab.apply_effect(&request(vec![current, older]));
+    assert_eq!(lab.owners.calls, calls + 1);
+}
+
+#[test]
+#[trace("FR-1627-AC-2")]
+fn wrong_head_and_incomplete_finding_custody_cannot_cancel_candidate() {
+    let mut lab = Lab::new();
+    lab.active();
+    let pin = pin("1.0.0", '1');
+    let (candidate, _) = lab.submit(&pin, "proposal", None, history([]));
+    let admission = lab.admitted(&candidate);
+    let make_review = |head, findings| ReviewCustody::Settled {
+        original: id("m45-cancelled"),
+        review: admission.review.clone(),
+        round: 1,
+        candidate: pin.proposal.clone(),
+        request: candidate.request.clone(),
+        head,
+        findings,
+        posting: id("original-posting"),
+    };
+    let original = id("cancel-candidate-request");
+    let plan = |review| EffectRequest {
+        original: original.clone(),
+        scope: lab.entry_scope(),
+        effect: Effect::CancelCandidate {
+            plan: Box::new(CancellationPlan {
+                candidate_request: candidate.request.clone(),
+                candidate: pin.proposal.clone(),
+                candidate_head: pin.head.clone(),
+                review,
+                scope: CancellationScope::WholeEntry {
+                    history: history([]),
+                    withdrawn: vec![],
+                },
+            }),
+        },
+    };
+    let wrong_head = plan(make_review(oid('2'), Default::default()));
+    let missing_finding = plan(make_review(pin.head.clone(), Default::default()));
+    lab.owners.review_record = Some(make_review(
+        pin.head.clone(),
+        std::collections::BTreeSet::from([id("owner-kept-finding")]),
+    ));
+    lab.owners.permission = Some(permit(&wrong_head));
+    check_refused(
+        lab.controller
+            .prepare(&mut lab.owners, &wrong_head)
+            .unwrap(),
+        Reason::InvalidReview,
+    );
+    lab.owners.permission = Some(permit(&missing_finding));
+    check_held(
+        lab.controller
+            .prepare(&mut lab.owners, &missing_finding)
+            .unwrap(),
+        Reason::ConflictingEvidence,
+    );
+    assert_eq!(lab.entry().candidate, Some(pin));
+    assert_eq!(lab.owners.calls, 1);
+}
+
+#[test]
+#[trace("FR-1627-AC-1", "FR-1627-AC-3")]
+fn voluntary_departure_preserves_exact_advisory_offering() {
+    let mut lab = Lab::new();
+    lab.active();
+    let original = lab.listing('1');
+    lab.status(
+        StatusAction::Advisory,
+        "preexisting-advisory",
+        history([original.release]),
+        Phase::Advisory,
+    );
+    let offering = lab.entry().offering.unwrap();
+    let input = ingress(
+        "voluntary",
+        scope(Some(3), None),
+        Event::E001Disposition {
+            decision: id("departure"),
+            disposition: PublisherAction::Removed,
+        },
+    );
+    let facts = Facts::Publisher {
+        decision: id("departure"),
+        revision: 4,
+        outcome: PublisherOutcome::VoluntaryDeparture {
+            previous: owner(),
+            catalogue: catalogue(None),
+            offerings: vec![DepartureOffering {
+                entry: entry_id(),
+                offering: offering.clone(),
+                authority: id("voluntary-custody"),
+            }],
+        },
+    };
+    applied(
+        lab.observe(&input, Role::Maintainer, id("maintainer"), Some(facts)),
+        Phase::Left,
+    );
+    let entry = lab.entry();
+    assert!(entry.is_served);
+    let exact = entry.offering.unwrap();
+    assert_eq!(exact.condition, Condition::Advisory);
+    assert_eq!(offering.status_receipt, exact.status_receipt);
+    assert_eq!(exact.continuation, Some(id("voluntary-custody")));
+}
+
+#[path = "m73/native.rs"]
+mod native;

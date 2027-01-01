@@ -407,6 +407,7 @@ impl Controller {
                 phase: entry.phase,
                 candidate: entry.candidate.as_ref().map(|item| item.pin.clone()),
                 offering: entry.offering.clone(),
+                historical_offerings: entry.previous_offerings.clone(),
                 is_served: entry.offering.as_ref().is_some_and(|offering| {
                     matches!(offering.condition, Condition::Listed | Condition::Advisory)
                         && (record.phase == Phase::Claimed

@@ -826,6 +826,7 @@ pub struct EntryView {
     pub phase: Phase,
     pub candidate: Option<Pin>,
     pub offering: Option<Offering>,
+    pub historical_offerings: Vec<Offering>,
     pub is_served: bool,
 }
 
