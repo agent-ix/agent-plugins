@@ -34,6 +34,7 @@ struct Intent {
     key: IntentKey,
     permission: Permission,
     expected: Revisions,
+    after: Option<IntentKey>,
     state: IntentState,
     attempts: Vec<ProviderOutcome>,
     attempt: u64,
@@ -43,7 +44,7 @@ struct Intent {
 enum IntentState {
     Ready,
     Claimed(Box<DispatchClaim>),
-    Committed(Id),
+    Committed(Box<EffectWitness>),
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -188,6 +189,9 @@ impl Controller {
             if let Err(rejection) = machine::authenticate(input, &verified) {
                 return Ok(record_result(state, input, rejected(rejection)));
             }
+            if let Some(hold) = check_ingress_joins(state, owners, input, &verified.facts)? {
+                return Ok(record_result(state, input, hold));
+            }
             let publisher = match &verified.facts {
                 Facts::Publisher {
                     decision,
@@ -222,16 +226,19 @@ impl Controller {
                 Err(rejection) => return Ok(record_result(state, input, rejected(rejection))),
             };
             let mut intents = Vec::new();
-            if let Some(permission) = applied.permission {
+            let mut next_intents = state.intents.clone();
+            for permission in applied.permissions {
                 let current = match next.revisions(&permission.request.scope) {
                     Ok(current) => current,
                     Err(rejection) => return Ok(record_result(state, input, rejected(rejection))),
                 };
-                match insert_intent(&mut state.intents, permission, current) {
+                let dependency = intents.last().cloned();
+                match insert_intent(&mut next_intents, permission, current, dependency) {
                     Ok(key) => intents.push(key),
                     Err(rejection) => return Ok(record_result(state, input, rejected(rejection))),
                 }
             }
+            state.intents = next_intents;
             state.catalogue = next;
             let result = Decision::Applied {
                 transitions: applied.transitions,
@@ -272,6 +279,14 @@ impl Controller {
                     })
                 });
             }
+            if matches!(
+                &request.effect,
+                Effect::RequestReview { .. } | Effect::SupersedeReview { .. }
+            ) {
+                return Ok(deliver(Decision::Refused {
+                    reason: Reason::InvalidReview,
+                }));
+            }
             if let Err(rejection) =
                 machine::validate_effect(&state.catalogue, request, request.scope.expected)
             {
@@ -285,7 +300,13 @@ impl Controller {
             if let Err(rejection) = machine::check_permission(&permission, request) {
                 return Ok(rejected(rejection));
             }
-            match insert_intent(&mut state.intents, permission, request.scope.expected) {
+            if let Effect::CancelCandidate { plan } = &request.effect
+                && let Some(hold) =
+                    verify_review_custody(&state.catalogue, owners, &request.scope, &plan.review)
+            {
+                return Ok(hold);
+            }
+            match insert_intent(&mut state.intents, permission, request.scope.expected, None) {
                 Ok(intent) => Ok(deliver(Decision::Prepared { intent })),
                 Err(rejection) => Ok(rejected(rejection)),
             }
@@ -296,21 +317,30 @@ impl Controller {
     #[implements("FR-1627-AC-2", "FR-1627-AC-4")]
     pub fn drive(&mut self, owners: &mut impl Owners, key: &IntentKey) -> Result<Delivery, Error> {
         let step = self.update(|state| {
-            let Some(intent) = state.intents.iter_mut().find(|item| &item.key == key) else {
+            let Some(index) = state.intents.iter().position(|item| &item.key == key) else {
                 return Ok(Step::Return(held(Reason::PermissionUnavailable)));
             };
+            let intent = &state.intents[index];
             match &intent.state {
-                IntentState::Committed(receipt) => {
+                IntentState::Committed(effect) => {
                     return Ok(Step::Return(replay(Decision::Committed {
-                        receipt: receipt.clone(),
+                        receipt: effect.receipt.clone(),
                     })));
                 }
                 IntentState::Claimed(claim) => return Ok(Step::Read(claim.as_ref().clone())),
                 IntentState::Ready => {}
             }
+            if intent.after.as_ref().is_some_and(|key| {
+                !state.intents.iter().any(|prior| {
+                    &prior.key == key && matches!(prior.state, IntentState::Committed(_))
+                })
+            }) {
+                return Ok(Step::Return(held(Reason::EvidenceUnavailable)));
+            }
             if let Some(result) = current_fence(owners, &state.catalogue, intent) {
                 return Ok(Step::Return(result));
             }
+            let intent = &mut state.intents[index];
             intent.attempt = intent
                 .attempt
                 .checked_add(1)
@@ -326,10 +356,18 @@ impl Controller {
         })?;
         match step {
             Step::Return(result) => Ok(result),
-            Step::Read(claim) => {
-                let readback = owners.read_original(&claim);
-                self.update(|state| settle(state, &claim, readback))
-            }
+            Step::Read(claim) => self.update(|state| {
+                if find_claim(state, &claim).is_none() {
+                    if let Some(receipt) = committed(state, &claim) {
+                        return Ok(replay(Decision::Committed {
+                            receipt: receipt.receipt.clone(),
+                        }));
+                    }
+                    return Ok(held(Reason::OriginalUncertain));
+                }
+                let readback = owners.reconcile_or_fence(&claim);
+                settle(state, &claim, readback)
+            }),
             Step::Dispatch(claim) => self.update(|state| {
                 let Some(intent) = find_claim(state, &claim) else {
                     return Ok(held(Reason::OriginalUncertain));
@@ -430,6 +468,142 @@ fn project_event(input: &Ingress) -> Vec<ProjectedEvent> {
     }
 }
 
+fn verify_review_custody(
+    catalogue: &Catalogue,
+    owners: &mut impl Owners,
+    scope: &Scope,
+    custody: &ReviewCustody,
+) -> Option<Delivery> {
+    let Some(item) = scope
+        .entry
+        .as_ref()
+        .and_then(|id| catalogue.entry(id))
+        .and_then(|entry| entry.candidate.as_ref())
+    else {
+        return Some(deliver(Decision::Refused {
+            reason: Reason::InvalidReview,
+        }));
+    };
+    let query = ReviewQuery {
+        scope: scope.clone(),
+        candidate: item.pin.proposal.clone(),
+        head: item.pin.head.clone(),
+        request: item.request.clone(),
+        admission: item.admission.clone(),
+    };
+    match owners.review_custody(&query) {
+        Read::Verified(readback) if &readback == custody => None,
+        Read::Verified(_) | Read::Conflicting => Some(held(Reason::ConflictingEvidence)),
+        Read::Unavailable => Some(held(Reason::EvidenceUnavailable)),
+    }
+}
+
+fn check_ingress_joins(
+    state: &mut State,
+    owners: &mut impl Owners,
+    input: &Ingress,
+    facts: &Facts,
+) -> Result<Option<Delivery>, Error> {
+    let (witness, expected) = match facts {
+        Facts::Submission {
+            review: Some(custody),
+            ..
+        } => {
+            return Ok(verify_review_custody(
+                &state.catalogue,
+                owners,
+                &input.scope,
+                custody,
+            ));
+        }
+        Facts::Published {
+            effect,
+            receipt,
+            history,
+            version_clear,
+            acceptance,
+            ..
+        } => {
+            let Effect::Publish { pin, .. } = &effect.claim.permission.request.effect else {
+                return Ok(Some(deliver(Decision::Refused {
+                    reason: Reason::InvalidPublication,
+                })));
+            };
+            if receipt != &effect.receipt {
+                return Ok(Some(deliver(Decision::Refused {
+                    reason: Reason::InvalidPublication,
+                })));
+            }
+            (
+                effect,
+                Effect::Publish {
+                    acceptance: acceptance.clone(),
+                    pin: pin.clone(),
+                    history: history.clone(),
+                    version_clear: version_clear.clone(),
+                },
+            )
+        }
+        Facts::Cancelled {
+            cancellation,
+            effect,
+        } => {
+            if let Some(result) =
+                verify_review_custody(&state.catalogue, owners, &input.scope, &cancellation.review)
+            {
+                return Ok(Some(result));
+            }
+            if cancellation.receipt != effect.receipt {
+                return Ok(Some(deliver(Decision::Refused {
+                    reason: Reason::InvalidStatus,
+                })));
+            }
+            (
+                effect,
+                Effect::CancelCandidate {
+                    plan: Box::new(cancellation.plan()),
+                },
+            )
+        }
+        _ => return Ok(None),
+    };
+    let scope = &witness.claim.permission.request;
+    if scope.effect != expected
+        || scope.original != input.request
+        || scope.scope != input.scope
+        || witness.claim.key.original != input.request
+    {
+        return Ok(Some(deliver(Decision::Refused {
+            reason: Reason::WrongScope,
+        })));
+    }
+    if let Some(original) = committed(state, &witness.claim) {
+        return Ok((original != witness.as_ref()).then(|| held(Reason::ConflictingEvidence)));
+    }
+    if find_claim(state, &witness.claim).is_none() {
+        return Ok(Some(held(Reason::OriginalUncertain)));
+    }
+    match owners.reconcile_or_fence(&witness.claim) {
+        Read::Verified(ProviderOutcome::Committed { effect }) if effect == *witness => {
+            let result = settle(
+                state,
+                &witness.claim,
+                Read::Verified(ProviderOutcome::Committed { effect }),
+            )?;
+            Ok((!matches!(result.result, Decision::Committed { .. })).then_some(result))
+        }
+        Read::Verified(_) | Read::Conflicting => Ok(Some(held(Reason::ConflictingEvidence))),
+        Read::Unavailable => Ok(Some(held(Reason::OriginalUncertain))),
+    }
+}
+
+fn committed<'a>(state: &'a State, claim: &DispatchClaim) -> Option<&'a EffectWitness> {
+    state.intents.iter().find_map(|intent| match &intent.state {
+        IntentState::Committed(effect) if effect.claim == *claim => Some(effect.as_ref()),
+        _ => None,
+    })
+}
+
 fn settle(
     state: &mut State,
     claim: &DispatchClaim,
@@ -440,9 +614,9 @@ fn settle(
         .iter_mut()
         .find(|intent| intent.key == claim.key)
         .ok_or_else(|| Error::new(ErrorCode::StoredData, "original effect disappeared"))?;
-    if let IntentState::Committed(receipt) = &intent.state {
+    if let IntentState::Committed(effect) = &intent.state {
         return Ok(replay(Decision::Committed {
-            receipt: receipt.clone(),
+            receipt: effect.receipt.clone(),
         }));
     }
     if !matches!(&intent.state, IntentState::Claimed(current) if current.as_ref() == claim) {
@@ -455,22 +629,53 @@ fn settle(
         }));
     };
     let result_claim = match &result {
-        ProviderOutcome::Committed { claim, receipt }
-        | ProviderOutcome::NoEffect { claim, receipt }
-            if receipt.valid() =>
-        {
-            claim
-        }
+        ProviderOutcome::Committed { effect } if effect.receipt.valid() => &effect.claim,
+        ProviderOutcome::NoEffect {
+            claim,
+            receipt,
+            admission_fence,
+        } if receipt.valid() && admission_fence.valid() => claim,
         _ => return Ok(held(Reason::ConflictingEvidence)),
     };
     if result_claim != claim {
         return Ok(held(Reason::ConflictingEvidence));
     }
     let outcome = match &result {
-        ProviderOutcome::Committed { receipt, .. } => {
-            intent.state = IntentState::Committed(receipt.clone());
+        ProviderOutcome::Committed { effect } => {
+            if let Effect::RequestReview { pin } = &claim.permission.request.effect {
+                let Some(admission) = effect.admission.as_ref().filter(|admission| {
+                    admission.candidate == pin.proposal
+                        && admission.head == pin.head
+                        && admission.round > 0
+                        && admission.review.valid()
+                        && admission.request == claim.key.original
+                }) else {
+                    return Ok(held(Reason::ConflictingEvidence));
+                };
+                let scope = &claim.permission.request.scope;
+                if let Some(candidate) = scope
+                    .entry
+                    .as_ref()
+                    .and_then(|id| {
+                        state
+                            .catalogue
+                            .entries
+                            .iter_mut()
+                            .find(|entry| &entry.id == id)
+                    })
+                    .and_then(|entry| entry.candidate.as_mut())
+                    .filter(|candidate| {
+                        candidate.pin == *pin && candidate.request == admission.request
+                    })
+                {
+                    candidate.admission = Some(admission.clone());
+                }
+            } else if effect.admission.is_some() {
+                return Ok(held(Reason::ConflictingEvidence));
+            }
+            intent.state = IntentState::Committed(effect.clone());
             deliver(Decision::Committed {
-                receipt: receipt.clone(),
+                receipt: effect.receipt.clone(),
             })
         }
         ProviderOutcome::NoEffect { .. } => {
@@ -483,37 +688,46 @@ fn settle(
 }
 
 fn original_intent<'a>(intents: &'a [Intent], request: &EffectRequest) -> Option<&'a Intent> {
-    intents
-        .iter()
-        .find(|intent| intent.key.original == request.original)
+    intents.iter().find(|intent| {
+        intent.key.original == request.original
+            && std::mem::discriminant(&intent.permission.request.effect)
+                == std::mem::discriminant(&request.effect)
+    })
 }
 
 fn insert_intent(
     intents: &mut Vec<Intent>,
     permission: Permission,
     expected: Revisions,
+    after: Option<IntentKey>,
 ) -> Result<IntentKey, Rejection> {
     if let Some(original) = original_intent(intents, &permission.request) {
-        return if original.permission == permission && original.expected == expected {
+        return if original.permission == permission
+            && original.expected == expected
+            && original.after == after
+        {
             Ok(original.key.clone())
         } else {
             Err(machine::refuse(Reason::IdentityConflict))
         };
     }
-    if intents.iter().any(|intent| {
-        intent.permission.provider == permission.provider
-            && intent.permission.provider_key == permission.provider_key
-    }) {
-        return Err(machine::refuse(Reason::IdentityConflict));
-    }
     let key = IntentKey {
         original: permission.request.original.clone(),
         permission: permission.reference.clone(),
     };
+    if intents.iter().any(|intent| {
+        intent.key == key
+            || (intent.permission.provider == permission.provider
+                && intent.permission.provider_key == permission.provider_key)
+            || (intent.key.original == key.original && after.as_ref() != Some(&intent.key))
+    }) {
+        return Err(machine::refuse(Reason::IdentityConflict));
+    }
     intents.push(Intent {
         key: key.clone(),
         permission,
         expected,
+        after,
         state: IntentState::Ready,
         attempts: Vec::new(),
         attempt: 0,

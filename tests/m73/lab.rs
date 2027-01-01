@@ -18,7 +18,10 @@ pub struct LabOwners {
     pub allowed: Option<(Ingress, Authority)>,
     pub facts: Option<Facts>,
     pub permission: Option<Permission>,
+    pub additional_permissions: Vec<Permission>,
+    pub review_record: Option<ReviewCustody>,
     pub replies: Vec<ProviderOutcome>,
+    pub fenced: Vec<DispatchClaim>,
     pub calls: usize,
     pub writes: usize,
     pub mode: Mode,
@@ -70,39 +73,102 @@ impl Owners for LabOwners {
         self.permission
             .as_ref()
             .filter(|permission| &permission.request == request)
+            .or_else(|| {
+                self.additional_permissions
+                    .iter()
+                    .find(|permission| &permission.request == request)
+            })
             .map_or(Read::Unavailable, |permission| {
                 Read::Verified(permission.clone())
             })
     }
-    fn read_original(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+    fn reconcile_or_fence(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+        if let Some(result) = self.replies.iter().find(|result| matches!(result, ProviderOutcome::Committed { effect } if effect.claim == *claim)) {
+            return Read::Verified(result.clone());
+        }
         if self.mode == Mode::NoEffectBeforeAdmission {
+            self.fenced.push(claim.clone());
             return Read::Verified(ProviderOutcome::NoEffect {
                 claim: claim.clone(),
                 receipt: id("sealed-no-effect"),
+                admission_fence: id("retired-dispatch-claim"),
             });
         }
-        self.replies.iter().find(|result| matches!(result, ProviderOutcome::Committed { claim: original, .. } if original == claim))
-            .map_or(Read::Unavailable, |outcome| Read::Verified(outcome.clone()))
+        Read::Unavailable
+    }
+    fn review_custody(&mut self, query: &ReviewQuery) -> Read<ReviewCustody> {
+        match &self.review_record {
+            Some(ReviewCustody::NoReview {
+                head,
+                candidate,
+                request,
+                ..
+            }) if query.admission.is_none()
+                && head == &query.head
+                && candidate == &query.candidate
+                && request == &query.request => {}
+            Some(
+                ReviewCustody::Settled {
+                    head,
+                    candidate,
+                    request,
+                    review,
+                    round,
+                    ..
+                }
+                | ReviewCustody::Transferred {
+                    head,
+                    candidate,
+                    request,
+                    review,
+                    round,
+                    ..
+                },
+            ) if head == &query.head
+                && candidate == &query.candidate
+                && request == &query.request
+                && query.admission.as_ref().is_some_and(|admission| {
+                    admission.review == *review && admission.round == *round
+                }) => {}
+            _ => return Read::Unavailable,
+        }
+        Read::Verified(self.review_record.clone().unwrap())
     }
     fn dispatch_if_current(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
         self.calls += 1;
         if self.mode == Mode::NoEffectBeforeAdmission {
             return Read::Unavailable;
         }
-        if self.mode == Mode::ProviderRevoked || self.permission.as_ref() != Some(&claim.permission)
+        if self.mode == Mode::ProviderRevoked
+            || self.fenced.contains(claim)
+            || (self.permission.as_ref() != Some(&claim.permission)
+                && !self.additional_permissions.contains(&claim.permission))
         {
             return Read::Conflicting;
         }
         if self.replies.iter().any(|result| {
-            matches!(result, ProviderOutcome::Committed { claim: previous, .. }
-            if previous.permission.provider_key == claim.permission.provider_key)
+            matches!(result, ProviderOutcome::Committed { effect }
+            if effect.claim.permission.provider_key == claim.permission.provider_key)
         }) {
             return Read::Conflicting;
         }
         self.writes += 1;
+        let admission = match &claim.permission.request.effect {
+            Effect::RequestReview { pin } => Some(ReviewAdmission {
+                review: id(&format!("review-{}", claim.key.original.id)),
+                request: claim.key.original.clone(),
+                candidate: pin.proposal.clone(),
+                head: pin.head.clone(),
+                round: 1,
+            }),
+            _ => None,
+        };
         let result = ProviderOutcome::Committed {
-            claim: claim.clone(),
-            receipt: id("committed-original"),
+            effect: Box::new(EffectWitness {
+                claim: claim.clone(),
+                receipt: provider_receipt(&claim.permission.request),
+                admission,
+            }),
         };
         self.replies.push(result.clone());
         if self.mode == Mode::LostReply {
@@ -111,6 +177,13 @@ impl Owners for LabOwners {
             Read::Verified(result)
         }
     }
+}
+
+pub fn provider_receipt(request: &EffectRequest) -> Id {
+    if matches!(request.effect, Effect::RequestReview { .. }) {
+        return id("committed-original");
+    }
+    id(&format!("receipt-{}", request.original.id))
 }
 
 fn authority(scope: Scope, role: Role, actor: Id) -> Authority {
@@ -125,12 +198,20 @@ fn authority(scope: Scope, role: Role, actor: Id) -> Authority {
 }
 
 pub fn permit(request: &EffectRequest) -> Permission {
+    let kind = match request.effect {
+        Effect::RequestReview { .. } => "admit",
+        Effect::SupersedeReview { .. } => "supersede",
+        Effect::CancelCandidate { .. } => "cancel",
+        Effect::Publish { .. } => "publish",
+        Effect::Status { .. } => "status",
+        Effect::Publisher { .. } => "publisher",
+    };
     Permission {
-        reference: id(&format!("permission-{}", request.original.id)),
+        reference: id(&format!("permission-{kind}-{}", request.original.id)),
         authority: authority(request.scope.clone(), Role::Maintainer, id("maintainer")),
         request: request.clone(),
         provider: id("provider"),
-        provider_key: id(&format!("lookup-{}", request.original.id)),
+        provider_key: id(&format!("lookup-{kind}-{}", request.original.id)),
         provider_revision: id("provider-cut"),
     }
 }
@@ -341,12 +422,7 @@ impl Lab {
     pub fn active(&mut self) {
         let (reserve, facts) = opening("reserve");
         applied(
-            self.observe(
-                &reserve,
-                Role::CatalogueController,
-                id("controller"),
-                Some(facts),
-            ),
+            self.observe(&reserve, Role::Publisher, owner().account, Some(facts)),
             Phase::Proposed,
         );
         let (input, facts) = claim_proof();
@@ -397,20 +473,30 @@ impl Lab {
         history: HistoryCut,
     ) -> (Ingress, IntentKey) {
         let input = ingress(label, self.entry_scope(), Event::E296 { pin: pin.clone() });
-        let effect = old.as_ref().map_or_else(
-            || Effect::RequestReview { pin: pin.clone() },
-            |prior| Effect::SupersedeAndRequestReview {
-                pin: pin.clone(),
-                prior: prior.clone(),
-            },
-        );
         let intent = EffectRequest {
             original: input.request.clone(),
             scope: input.scope.clone(),
-            effect,
+            effect: Effect::RequestReview { pin: pin.clone() },
         };
         let permission = permit(&intent);
+        let supersession = old
+            .as_ref()
+            .filter(|custody| !matches!(custody, ReviewCustody::NoReview { .. }))
+            .map(|prior| {
+                permit(&EffectRequest {
+                    original: input.request.clone(),
+                    scope: input.scope.clone(),
+                    effect: Effect::SupersedeReview {
+                        replacement: pin.clone(),
+                        prior: prior.clone(),
+                    },
+                })
+            });
+        self.owners.review_record = old.clone();
         self.owners.permission = Some(permission.clone());
+        self.owners
+            .additional_permissions
+            .extend(supersession.iter().cloned());
         let owner = self.view().owner;
         let keys = applied(
             self.observe(
@@ -424,11 +510,73 @@ impl Lab {
                     history,
                     review: old,
                     permission: Box::new(permission),
+                    supersession: supersession.map(Box::new),
                 }),
             ),
             Phase::Reviewing,
         );
-        (input, keys.into_iter().next().unwrap())
+        (input, keys.into_iter().last().unwrap())
+    }
+    pub fn admitted(&mut self, input: &Ingress) -> ReviewAdmission {
+        let original = self.owners.replies.iter().find_map(|result| match result {
+            ProviderOutcome::Committed { effect } if effect.claim.key.original == input.request => {
+                effect.admission.clone()
+            }
+            _ => None,
+        });
+        if let Some(admission) = original {
+            return admission;
+        }
+        let Event::E296 { pin } = &input.event else {
+            panic!("expected review candidate")
+        };
+        let permission = permit(&EffectRequest {
+            original: input.request.clone(),
+            scope: input.scope.clone(),
+            effect: Effect::RequestReview { pin: pin.clone() },
+        });
+        self.owners.permission = Some(permission.clone());
+        let key = IntentKey {
+            original: input.request.clone(),
+            permission: permission.reference,
+        };
+        let settled = self.controller.drive(&mut self.owners, &key).unwrap();
+        assert!(
+            matches!(settled.result, Decision::Committed { .. }),
+            "{settled:?}"
+        );
+        self.owners
+            .replies
+            .iter()
+            .find_map(|result| match result {
+                ProviderOutcome::Committed { effect } if effect.claim.key == key => {
+                    effect.admission.clone()
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+    pub fn apply_effect(&mut self, request: &EffectRequest) -> EffectWitness {
+        self.owners.permission = Some(permit(request));
+        let prepared = self.controller.prepare(&mut self.owners, request).unwrap();
+        let Decision::Prepared { intent } = prepared.result else {
+            panic!("{prepared:?}")
+        };
+        let driven = self.controller.drive(&mut self.owners, &intent).unwrap();
+        assert!(
+            matches!(driven.result, Decision::Committed { .. }),
+            "{driven:?}"
+        );
+        self.owners
+            .replies
+            .iter()
+            .find_map(|result| match result {
+                ProviderOutcome::Committed { effect } if effect.claim.key == intent => {
+                    Some(effect.as_ref().clone())
+                }
+                _ => None,
+            })
+            .unwrap()
     }
     pub fn assessment(
         &mut self,
@@ -438,25 +586,19 @@ impl Lab {
         outcome: ReviewResult,
         prior: EarlierOffering,
     ) -> (Ingress, Facts) {
-        let review = id(&format!("review-{label}"));
+        let admission = self.admitted(input);
         let identity = id(&format!("assessment-{label}"));
         let event = ingress(
             label,
             self.entry_scope(),
             Event::E297 {
-                review: review.clone(),
+                review: admission.review.clone(),
                 assessment: identity.clone(),
             },
         );
         let assessment = Assessment {
             identity,
-            admission: ReviewAdmission {
-                review,
-                request: input.request.clone(),
-                candidate: pin.proposal.clone(),
-                head: pin.head.clone(),
-                round: 1,
-            },
+            admission,
             pin: pin.clone(),
             reviewer: id("independent-reviewer"),
             required_method: id("method"),
@@ -500,15 +642,32 @@ impl Lab {
         identity
     }
     pub fn publish(&mut self, pin: &Pin, acceptance: Id, label: &str, history: HistoryCut) {
-        let receipt = id(&format!("publication-{label}"));
-        let input = ingress(
+        let scope = self.entry_scope();
+        let version_clear = id("current-eligible-version");
+        let mut input = ingress(
             label,
-            self.entry_scope(),
+            scope.clone(),
             Event::E298 {
                 acceptance: acceptance.clone(),
-                publication: receipt.clone(),
+                publication: id("unsettled"),
             },
         );
+        let request = EffectRequest {
+            original: input.request.clone(),
+            scope,
+            effect: Effect::Publish {
+                acceptance: acceptance.clone(),
+                pin: pin.clone(),
+                history: history.clone(),
+                version_clear: version_clear.clone(),
+            },
+        };
+        let effect = self.apply_effect(&request);
+        let receipt = effect.receipt.clone();
+        input.event = Event::E298 {
+            acceptance: acceptance.clone(),
+            publication: receipt.clone(),
+        };
         let owner = self.view().owner;
         applied(
             self.observe(
@@ -516,16 +675,45 @@ impl Lab {
                 Role::Maintainer,
                 id("maintainer"),
                 Some(Facts::Published {
+                    effect: Box::new(effect),
                     receipt,
                     acceptance,
                     owner,
                     commit: catalogue(Some(pin)),
                     history,
-                    version_clear: id("current-eligible-version"),
+                    version_clear,
                 }),
             ),
             Phase::Listed,
         );
+    }
+    pub fn cancel(&mut self, input: &Ingress, cancellation: Cancellation) -> Delivery {
+        self.owners.review_record = Some(cancellation.review.clone());
+        let plan = CancellationPlan {
+            candidate_request: cancellation.candidate_request.clone(),
+            candidate: cancellation.candidate.clone(),
+            candidate_head: cancellation.candidate_head.clone(),
+            review: cancellation.review.clone(),
+            scope: cancellation.scope.clone(),
+        };
+        let request = EffectRequest {
+            original: input.request.clone(),
+            scope: input.scope.clone(),
+            effect: Effect::CancelCandidate {
+                plan: Box::new(plan),
+            },
+        };
+        let effect = self.apply_effect(&request);
+        assert_eq!(effect.receipt, cancellation.receipt);
+        self.observe(
+            input,
+            Role::Maintainer,
+            id("maintainer"),
+            Some(Facts::Cancelled {
+                cancellation,
+                effect: Box::new(effect),
+            }),
+        )
     }
     pub fn listing(&mut self, marker: char) -> Pin {
         let pin = pin("1.0.0", marker);

@@ -383,6 +383,7 @@ pub enum ReviewCustody {
         original: Id,
         candidate: Id,
         request: Id,
+        head: String,
     },
     Settled {
         original: Id,
@@ -390,6 +391,7 @@ pub enum ReviewCustody {
         round: u64,
         candidate: Id,
         request: Id,
+        head: String,
         findings: BTreeSet<Id>,
         posting: Id,
     },
@@ -399,6 +401,7 @@ pub enum ReviewCustody {
         round: u64,
         candidate: Id,
         request: Id,
+        head: String,
         findings: BTreeSet<Id>,
         posting: Id,
     },
@@ -413,6 +416,16 @@ pub struct ReviewAdmission {
     pub candidate: Id,
     pub head: String,
     pub round: u64,
+}
+
+/// Coordinates for independent M45 review custody re-read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReviewQuery {
+    pub scope: Scope,
+    pub candidate: Id,
+    pub head: String,
+    pub request: Id,
+    pub admission: Option<ReviewAdmission>,
 }
 
 /// Exact independently attributable assessment for the original candidate.
@@ -477,6 +490,29 @@ pub struct Cancellation {
     pub scope: CancellationScope,
 }
 
+/// Candidate and review custody expected at the protected cancellation boundary.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CancellationPlan {
+    pub candidate_request: Id,
+    pub candidate: Id,
+    pub candidate_head: String,
+    pub review: ReviewCustody,
+    pub scope: CancellationScope,
+}
+
+impl Cancellation {
+    pub(crate) fn plan(&self) -> CancellationPlan {
+        CancellationPlan {
+            candidate_request: self.candidate_request.clone(),
+            candidate: self.candidate.clone(),
+            candidate_head: self.candidate_head.clone(),
+            review: self.review.clone(),
+            scope: self.scope.clone(),
+        }
+    }
+}
+
 /// Authenticated, attributed guard facts read by the catalogue owner adapter.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -507,6 +543,7 @@ pub enum Facts {
         history: HistoryCut,
         review: Option<ReviewCustody>,
         permission: Box<Permission>,
+        supersession: Option<Box<Permission>>,
     },
     Reviewed {
         assessment: Assessment,
@@ -514,6 +551,7 @@ pub enum Facts {
         prior: EarlierOffering,
     },
     Published {
+        effect: Box<EffectWitness>,
         receipt: Id,
         acceptance: Id,
         owner: Owner,
@@ -527,6 +565,7 @@ pub enum Facts {
     },
     Cancelled {
         cancellation: Cancellation,
+        effect: Box<EffectWitness>,
     },
 }
 
@@ -571,14 +610,17 @@ pub enum Effect {
         successor: Option<Owner>,
         proof: Id,
         commit: CatalogueCommit,
-        history: Option<HistoryCut>,
+        departure: Option<Box<DeparturePlan>>,
     },
     RequestReview {
         pin: Pin,
     },
-    SupersedeAndRequestReview {
-        pin: Pin,
+    SupersedeReview {
+        replacement: Pin,
         prior: ReviewCustody,
+    },
+    CancelCandidate {
+        plan: Box<CancellationPlan>,
     },
     Publish {
         acceptance: Id,
@@ -592,6 +634,20 @@ pub enum Effect {
         status_revision: u64,
         lifted_cause: Option<Id>,
         commit: CatalogueCommit,
+    },
+}
+
+/// All releases and expected custody dispositions fenced by an active removal.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeparturePlan {
+    Voluntary {
+        history: HistoryCut,
+        offerings: Vec<DepartureOffering>,
+    },
+    Involuntary {
+        history: HistoryCut,
+        dispositions: Vec<StatusReceipt>,
     },
 }
 
@@ -634,6 +690,15 @@ pub struct DispatchClaim {
     pub catalogue_revision: Revisions,
 }
 
+/// Exact protected mutation independently observed after admission.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectWitness {
+    pub claim: DispatchClaim,
+    pub receipt: Id,
+    pub admission: Option<ReviewAdmission>,
+}
+
 /// Independently read evidence can be unavailable or conflict with the selected original.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Read<T> {
@@ -646,8 +711,14 @@ pub enum Read<T> {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProviderOutcome {
-    Committed { claim: DispatchClaim, receipt: Id },
-    NoEffect { claim: DispatchClaim, receipt: Id },
+    Committed {
+        effect: Box<EffectWitness>,
+    },
+    NoEffect {
+        claim: DispatchClaim,
+        receipt: Id,
+        admission_fence: Id,
+    },
 }
 
 /// Available owner inputs come through this trusted adapter, never through request JSON.
@@ -656,7 +727,11 @@ pub trait Owners {
     fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority>;
     fn ingress(&mut self, input: &Ingress) -> Read<VerifiedIngress>;
     fn permission(&mut self, request: &EffectRequest) -> Read<Permission>;
-    fn read_original(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome>;
+    /// Reads the original result or terminally fences this exact attempt at the provider.
+    /// A no-effect receipt must exclude every later admission of the same attempt.
+    fn reconcile_or_fence(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome>;
+    /// Reads the independent complete posting/finding settlement or custody transfer.
+    fn review_custody(&mut self, query: &ReviewQuery) -> Read<ReviewCustody>;
     /// Atomically compare the permission, grant and provider coordinates at admission.
     fn dispatch_if_current(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome>;
 }

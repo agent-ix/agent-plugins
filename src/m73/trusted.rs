@@ -1,16 +1,17 @@
 //! Read-only Git catalogue evidence and the unconfigured protected-owner boundary.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     process::Command,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Authority, DispatchClaim, EffectRequest, Error, ErrorCode, Ingress, Owners, Permission,
-    ProviderOutcome, Read, VerifiedIngress,
+    Artifact, Authority, DispatchClaim, EffectRequest, Error, ErrorCode, Event, Ingress, Owners,
+    Permission, Pin, ProviderOutcome, Read, Release, VerifiedIngress,
 };
 
 /// Immutable working inputs read from official main, independent of a proposed checkout.
@@ -27,6 +28,83 @@ pub struct CatalogueBaseline {
 pub struct TrustedCatalogue {
     repository: PathBuf,
     baseline: CatalogueBaseline,
+}
+
+/// Native claim facts read from the immutable catalogue and publisher record.
+#[derive(Clone, Debug, Serialize)]
+pub struct NativePublisher {
+    pub name: String,
+    pub repository: String,
+    pub account_id: String,
+    pub claim: String,
+    pub proof: String,
+    pub state: String,
+    pub record_blob: String,
+}
+
+/// Original native withdrawal record with exact digests and a monotonic revision.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct NativeWithdrawal {
+    pub module: String,
+    pub version: String,
+    pub digests: BTreeSet<String>,
+    pub status: String,
+    pub reason: String,
+    pub replacement: Option<String>,
+    pub revision: u64,
+}
+
+/// Catalogue evidence bounded by the authoritative main cut.
+#[derive(Clone, Debug, Serialize)]
+pub struct NativeHistory {
+    pub main: String,
+    pub publisher: Option<NativePublisher>,
+    pub current: BTreeSet<Release>,
+    pub previously_listed: BTreeSet<Release>,
+    pub withdrawals: Vec<NativeWithdrawal>,
+}
+
+/// Locally checked part of a candidate pin. External proof and review remain independent.
+#[derive(Clone, Debug, Serialize)]
+pub struct NativeCandidate {
+    pub catalogue_base: String,
+    pub head: String,
+    pub catalogue_blob: String,
+    pub index_blob: String,
+    pub release: Release,
+}
+
+#[derive(Deserialize)]
+struct PublisherIndexRecord {
+    name: String,
+    repository: String,
+}
+
+fn required_text<'a>(input: &'a Value, key: &str) -> Result<&'a str, Error> {
+    input
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Git,
+                format!("catalogue field unavailable: {key}"),
+            )
+        })
+}
+
+fn namespace_valid(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn object_id(value: &str) -> bool {
+    value.len() == 40
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 impl TrustedCatalogue {
@@ -86,15 +164,7 @@ impl TrustedCatalogue {
             return Err(Error::new(ErrorCode::Git, "wrong catalogue/index owner"));
         }
         let publishers = source.get("publishers");
-        if publishers != generated.get("publishers")
-            && (publishers
-                .and_then(Value::as_array)
-                .is_some_and(|items| !items.is_empty())
-                || generated
-                    .get("publishers")
-                    .and_then(Value::as_array)
-                    .is_some_and(|items| !items.is_empty()))
-        {
+        if publisher_index(&source)? != publisher_index(&generated)? {
             return Err(Error::new(
                 ErrorCode::Git,
                 "publisher list differs between catalogue and generated index",
@@ -120,6 +190,227 @@ impl TrustedCatalogue {
     /// Attributes Git facts to the exact immutable catalogue and index blobs.
     pub fn baseline(&self) -> &CatalogueBaseline {
         &self.baseline
+    }
+
+    fn blob(&self, revision: &str, path: &str) -> Result<String, Error> {
+        let qualified = format!("{revision}:{path}");
+        Ok(
+            git(&self.repository, &["rev-parse", "--verify", &qualified])?
+                .trim()
+                .to_owned(),
+        )
+    }
+
+    fn object(&self, revision: &str, path: &str) -> Result<Value, Error> {
+        git_json(&self.repository, &self.blob(revision, path)?)
+    }
+
+    /// Read the publisher record independently of any claims in the M73 store.
+    pub fn publisher(&self, name: &str) -> Result<Option<NativePublisher>, Error> {
+        if !namespace_valid(name) {
+            return Err(Error::new(ErrorCode::Input, "invalid publisher name"));
+        }
+        let source = git_json(&self.repository, &self.baseline.catalogue_blob)?;
+        let records = publisher_index(&source)?;
+        let Some(repository) = records.get(name) else {
+            let path = format!("publishers/{name}.md");
+            if !git(
+                &self.repository,
+                &["log", "-1", "--format=%H", &self.baseline.main, "--", &path],
+            )?
+            .trim()
+            .is_empty()
+            {
+                return Err(Error::new(
+                    ErrorCode::Git,
+                    "catalogue omitted a historical publisher record",
+                ));
+            }
+            return Ok(None);
+        };
+        let blob = self.blob(&self.baseline.main, &format!("publishers/{name}.md"))?;
+        let text = git(&self.repository, &["cat-file", "blob", &blob])?;
+        publisher_record(name, repository, blob, &text).map(Some)
+    }
+
+    /// Read all releases ever listed in this namespace, with current and withdrawn custody.
+    pub fn history(&self, name: &str) -> Result<NativeHistory, Error> {
+        if !namespace_valid(name) {
+            return Err(Error::new(ErrorCode::Input, "invalid publisher name"));
+        }
+        let publisher = self.publisher(name)?;
+        let source = git_json(&self.repository, &self.baseline.catalogue_blob)?;
+        let generated = git_json(&self.repository, &self.baseline.index_blob)?;
+        let namespace = format!("{name}/");
+        let select = |items: BTreeSet<Release>| {
+            items
+                .into_iter()
+                .filter(|item| item.module.starts_with(&namespace))
+                .collect::<BTreeSet<_>>()
+        };
+        let current = select(index_releases(&generated)?);
+        if current != select(source_releases(&source)?) {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "current published release differs between source and index",
+            ));
+        }
+        let changes = git(
+            &self.repository,
+            &[
+                "log",
+                "--first-parent",
+                "--format=%H",
+                &self.baseline.main,
+                "--",
+                "ix-index.json",
+            ],
+        )?;
+        let mut previously_listed = current.clone();
+        for commit in changes.lines() {
+            if !object_id(commit) {
+                return Err(Error::new(
+                    ErrorCode::Git,
+                    "invalid catalogue history commit",
+                ));
+            }
+            previously_listed.extend(select(index_releases(
+                &self.object(commit, "ix-index.json")?,
+            )?));
+        }
+        let withdrawals = withdrawals(&source, name, &previously_listed)?;
+        if withdrawals != self::withdrawals(&generated, name, &previously_listed)? {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "withdrawal history differs between source and index",
+            ));
+        }
+        Ok(NativeHistory {
+            main: self.baseline.main.clone(),
+            publisher,
+            current,
+            previously_listed,
+            withdrawals,
+        })
+    }
+
+    /// Validate native catalogue scope, history and exact source/index pin before owner review.
+    pub fn candidate(&self, pin: &Pin) -> Result<NativeCandidate, Error> {
+        if !pin.valid() || pin.base != self.baseline.main {
+            return Err(Error::new(
+                ErrorCode::Input,
+                "invalid candidate or stale trusted catalogue base",
+            ));
+        }
+        git(
+            &self.repository,
+            &["merge-base", "--is-ancestor", &pin.base, &pin.head],
+        )?;
+        let catalogue_blob = self.blob(&pin.head, "catalog.json")?;
+        let index_blob = self.blob(&pin.head, "ix-index.json")?;
+        if catalogue_blob != pin.manifest_tree || index_blob != pin.index_tree {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate manifest or index differs from the pin",
+            ));
+        }
+        let (publisher, _) = pin
+            .release
+            .module
+            .split_once('/')
+            .ok_or_else(|| Error::new(ErrorCode::Input, "invalid module identity"))?;
+        let history = self.history(publisher)?;
+        if publisher != "agent-ix"
+            && !history
+                .publisher
+                .is_some_and(|record| record.state == "active")
+        {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate has no active publisher record on main",
+            ));
+        }
+        if history.previously_listed.iter().any(|item| {
+            item.module == pin.release.module
+                && item.version == pin.release.version
+                && item != &pin.release
+        }) {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate substituted a historical release digest",
+            ));
+        }
+        if history.withdrawals.iter().any(|withdrawal| {
+            withdrawal.module == pin.release.module
+                && withdrawal.status != "lifted"
+                && (withdrawal.version == pin.release.version
+                    || pin
+                        .release
+                        .artifacts
+                        .iter()
+                        .any(|artifact| withdrawal.digests.contains(&artifact.digest)))
+        }) {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate version or digest is withdrawn",
+            ));
+        }
+        let source = git_json(&self.repository, &catalogue_blob)?;
+        let generated = git_json(&self.repository, &index_blob)?;
+        let before = git_json(&self.repository, &self.baseline.catalogue_blob)?;
+        let previous = source_releases(&before)?;
+        let checked = source_releases(&source)?;
+        if checked != index_releases(&generated)? || !checked.contains(&pin.release) {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "candidate and generated index do not publish the exact release",
+            ));
+        }
+        if publisher != "agent-ix" {
+            let changed = git(
+                &self.repository,
+                &[
+                    "diff",
+                    "--no-ext-diff",
+                    "--name-only",
+                    &pin.base,
+                    &pin.head,
+                    "--",
+                ],
+            )?;
+            let same_scope =
+                before
+                    .as_object()
+                    .zip(source.as_object())
+                    .is_some_and(|(before, after)| {
+                        before
+                            .keys()
+                            .chain(after.keys())
+                            .filter(|key| !matches!(key.as_str(), "plugins" | "modules"))
+                            .all(|key| before.get(key) == after.get(key))
+                    });
+            if !same_scope
+                || changed
+                    .lines()
+                    .any(|path| !matches!(path, "catalog.json" | "ix-index.json"))
+                || previous
+                    .symmetric_difference(&checked)
+                    .any(|release| release.module != pin.release.module)
+                || !same_other_entries(&before, &source, &pin.release.module)
+            {
+                return Err(Error::new(
+                    ErrorCode::Git,
+                    "candidate changed another catalogue scope",
+                ));
+            }
+        }
+        Ok(NativeCandidate {
+            catalogue_base: pin.base.clone(),
+            head: pin.head.clone(),
+            catalogue_blob,
+            index_blob,
+            release: pin.release.clone(),
+        })
     }
 
     /// Store custody must be configured outside the checkout that supplies evidence.
@@ -154,8 +445,14 @@ impl TrustedCatalogue {
 }
 
 impl Owners for TrustedCatalogue {
-    fn authenticate_ingress(&mut self, _: &Ingress) -> Read<Authority> {
-        Read::Unavailable
+    fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority> {
+        match &input.event {
+            Event::E294 { name, .. } if !matches!(self.publisher(name), Ok(None)) => {
+                Read::Conflicting
+            }
+            Event::E296 { pin } if self.candidate(pin).is_err() => Read::Conflicting,
+            _ => Read::Unavailable,
+        }
     }
     fn ingress(&mut self, _: &Ingress) -> Read<VerifiedIngress> {
         Read::Unavailable
@@ -163,7 +460,10 @@ impl Owners for TrustedCatalogue {
     fn permission(&mut self, _: &EffectRequest) -> Read<Permission> {
         Read::Unavailable
     }
-    fn read_original(&mut self, _: &DispatchClaim) -> Read<ProviderOutcome> {
+    fn reconcile_or_fence(&mut self, _: &DispatchClaim) -> Read<ProviderOutcome> {
+        Read::Unavailable
+    }
+    fn review_custody(&mut self, _: &super::ReviewQuery) -> Read<super::ReviewCustody> {
         Read::Unavailable
     }
     fn dispatch_if_current(&mut self, _: &DispatchClaim) -> Read<ProviderOutcome> {
@@ -197,4 +497,284 @@ fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
 fn git_json(repository: &Path, oid: &str) -> Result<Value, Error> {
     serde_json::from_str(&git(repository, &["cat-file", "blob", oid])?)
         .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))
+}
+
+fn publisher_index(document: &Value) -> Result<BTreeMap<String, String>, Error> {
+    let records: Vec<PublisherIndexRecord> = document
+        .get("publishers")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?
+        .unwrap_or_default();
+    let mut indexed = BTreeMap::new();
+    for record in records {
+        if !namespace_valid(&record.name)
+            || !record.repository.starts_with("https://github.com/")
+            || indexed.insert(record.name, record.repository).is_some()
+        {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "invalid or duplicate catalogue publisher listing",
+            ));
+        }
+    }
+    Ok(indexed)
+}
+
+fn publisher_record(
+    name: &str,
+    repository: &str,
+    record_blob: String,
+    text: &str,
+) -> Result<NativePublisher, Error> {
+    let invalid = || {
+        Error::new(
+            ErrorCode::Git,
+            "invalid or inconsistent publisher record on trusted main",
+        )
+    };
+    if text.lines().next() != Some(format!("# {name}").as_str()) {
+        return Err(invalid());
+    }
+    let mut rows = text
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|'));
+    if rows.next() != Some("| Field | Value |") || rows.next() != Some("|---|---|") {
+        return Err(invalid());
+    }
+    let mut fields = BTreeMap::new();
+    for expected in [
+        "GitHub account",
+        "Account ID",
+        "Repository",
+        "Claim",
+        "Proof",
+        "Accepted",
+        "State",
+    ] {
+        let row = rows
+            .next()
+            .and_then(|row| row.strip_prefix("| "))
+            .and_then(|row| row.strip_suffix(" |"))
+            .and_then(|row| row.split_once(" | "))
+            .ok_or_else(invalid)?;
+        if row.0 != expected || row.1.is_empty() || row.1.contains('|') || row.1.trim() != row.1 {
+            return Err(invalid());
+        }
+        fields.insert(row.0, row.1);
+    }
+    let account = fields["GitHub account"];
+    let account_id = fields["Account ID"];
+    let claim = fields["Claim"];
+    let proof = fields["Proof"];
+    let accepted = fields["Accepted"];
+    let state = fields["State"];
+    if rows.next().is_some()
+        || fields["Repository"] != repository
+        || !repository
+            .strip_prefix("https://github.com/")
+            .and_then(|path| path.split_once('/'))
+            .is_some_and(|(owner, repo)| {
+                owner.eq_ignore_ascii_case(account)
+                    && !repo.is_empty()
+                    && repo.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                    })
+            })
+        || account_id
+            .parse::<u64>()
+            .ok()
+            .filter(|account| *account > 0)
+            .is_none()
+        || !claim
+            .strip_prefix("https://github.com/agent-ix/agent-plugins/pull/")
+            .and_then(|id| id.parse::<u64>().ok())
+            .is_some_and(|id| id > 0)
+        || !proof
+            .strip_prefix(repository)
+            .and_then(|path| path.strip_prefix("/blob/"))
+            .and_then(|path| path.strip_suffix("/ix-publisher.txt"))
+            .is_some_and(object_id)
+        || !accepted.split_once(" by ").is_some_and(|(date, reviewer)| {
+            date.len() == 10 && !reviewer.is_empty() && !reviewer.contains(char::is_whitespace)
+        })
+        || !matches!(state, "active" | "left")
+    {
+        return Err(invalid());
+    }
+    Ok(NativePublisher {
+        name: name.into(),
+        repository: repository.into(),
+        account_id: account_id.into(),
+        claim: claim.into(),
+        proof: proof.into(),
+        state: state.into(),
+        record_blob,
+    })
+}
+
+fn native_release(module: String, published: &Value) -> Result<Release, Error> {
+    let invalid = || {
+        Error::new(
+            ErrorCode::Git,
+            "invalid release coordinates in catalogue data",
+        )
+    };
+    let version = required_text(published, "version")?.into();
+    let mut artifacts = BTreeSet::new();
+    let mut platforms = BTreeSet::new();
+    for value in published
+        .pointer("/release/artifacts")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?
+    {
+        let platform = required_text(value, "platform")?;
+        let digest = required_text(value, "digest")?;
+        if !platforms.insert(platform)
+            || !digest.strip_prefix("sha256:").is_some_and(|digest| {
+                digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+        {
+            return Err(invalid());
+        }
+        artifacts.insert(Artifact {
+            platform: platform.into(),
+            digest: digest.into(),
+        });
+    }
+    if artifacts.is_empty() {
+        return Err(invalid());
+    }
+    Ok(Release {
+        module,
+        version,
+        artifacts,
+    })
+}
+
+fn index_releases(document: &Value) -> Result<BTreeSet<Release>, Error> {
+    let default = required_text(document, "publisher")?;
+    let entries = document
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::new(ErrorCode::Git, "catalogue index releases unavailable"))?;
+    let mut releases = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    for entry in entries {
+        let Some(_) = entry.get("release") else {
+            continue;
+        };
+        let publisher = entry
+            .get("publisher")
+            .and_then(Value::as_str)
+            .unwrap_or(default);
+        let module = format!("{publisher}/{}", required_text(entry, "name")?);
+        let release = native_release(module, entry)?;
+        if !keys.insert((release.module.clone(), release.version.clone())) {
+            return Err(Error::new(ErrorCode::Git, "duplicate index release"));
+        }
+        releases.insert(release);
+    }
+    Ok(releases)
+}
+
+fn source_releases(document: &Value) -> Result<BTreeSet<Release>, Error> {
+    let mut releases = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    for entry in ["plugins", "modules"]
+        .into_iter()
+        .filter_map(|field| document.get(field).and_then(Value::as_array))
+        .flatten()
+    {
+        let Some(ix) = entry.get("ix") else {
+            continue;
+        };
+        let publisher = ix
+            .get("publisher")
+            .and_then(Value::as_str)
+            .unwrap_or("agent-ix");
+        let module = format!("{publisher}/{}", required_text(ix, "module")?);
+        if !keys.insert(module.clone()) {
+            return Err(Error::new(ErrorCode::Git, "duplicate catalogue module"));
+        }
+        if let Some(published) = ix.get("published") {
+            releases.insert(native_release(module, published)?);
+        }
+    }
+    Ok(releases)
+}
+
+fn same_other_entries(before: &Value, after: &Value, selected: &str) -> bool {
+    fn filtered<'a>(entries: Option<&'a Value>, selected: &str) -> Vec<&'a Value> {
+        entries
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                let publisher = entry
+                    .pointer("/ix/publisher")
+                    .and_then(Value::as_str)
+                    .unwrap_or("agent-ix");
+                entry
+                    .pointer("/ix/module")
+                    .and_then(Value::as_str)
+                    .is_none_or(|module| format!("{publisher}/{module}") != selected)
+            })
+            .collect()
+    }
+    ["plugins", "modules"]
+        .into_iter()
+        .all(|field| filtered(before.get(field), selected) == filtered(after.get(field), selected))
+}
+
+fn withdrawals(
+    document: &Value,
+    name: &str,
+    history: &BTreeSet<Release>,
+) -> Result<Vec<NativeWithdrawal>, Error> {
+    let mut results: Vec<NativeWithdrawal> = document
+        .get("withdrawals")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?
+        .unwrap_or_default();
+    results.retain(|record| {
+        record
+            .module
+            .split_once('/')
+            .is_some_and(|(namespace, _)| namespace == name)
+    });
+    results
+        .sort_by(|left, right| (&left.module, &left.version).cmp(&(&right.module, &right.version)));
+    let mut keys = BTreeSet::new();
+    for record in &results {
+        let listed: BTreeSet<_> = history
+            .iter()
+            .filter(|release| release.module == record.module && release.version == record.version)
+            .flat_map(|release| {
+                release
+                    .artifacts
+                    .iter()
+                    .map(|artifact| artifact.digest.clone())
+            })
+            .collect();
+        if record.revision == 0
+            || record.reason.trim().is_empty()
+            || !matches!(record.status.as_str(), "advisory" | "blocked" | "lifted")
+            || listed.is_empty()
+            || listed != record.digests
+            || !keys.insert((&record.module, &record.version))
+        {
+            return Err(Error::new(
+                ErrorCode::Git,
+                "withdrawal does not bind an exact historical release",
+            ));
+        }
+    }
+    Ok(results)
 }

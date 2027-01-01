@@ -11,12 +11,7 @@ fn same_original_recovers_and_settled_observation_stays_immutable() {
     let mut lab = Lab::new();
     let (reserve, facts) = opening("reserve");
     applied(
-        lab.observe(
-            &reserve,
-            Role::CatalogueController,
-            id("controller"),
-            Some(facts),
-        ),
+        lab.observe(&reserve, Role::Publisher, owner().account, Some(facts)),
         Phase::Proposed,
     );
     let (input, facts) = claim_proof();
@@ -63,12 +58,7 @@ fn e001_and_e295_project_one_original_in_either_delivery_order() {
         let mut lab = Lab::new();
         let (reserve, facts) = opening("reserve");
         applied(
-            lab.observe(
-                &reserve,
-                Role::CatalogueController,
-                id("controller"),
-                Some(facts),
-            ),
+            lab.observe(&reserve, Role::Publisher, owner().account, Some(facts)),
             Phase::Proposed,
         );
         let (proof, facts) = claim_proof();
@@ -108,12 +98,7 @@ fn competing_name_and_source_and_unauthenticated_ingress_cannot_reserve() {
         Reason::AuthorityUnavailable,
     );
     applied(
-        lab.observe(
-            &reserve,
-            Role::CatalogueController,
-            id("controller"),
-            Some(facts),
-        ),
+        lab.observe(&reserve, Role::Publisher, owner().account, Some(facts)),
         Phase::Proposed,
     );
     for name in ["acme", "other"] {
@@ -133,12 +118,7 @@ fn competing_name_and_source_and_unauthenticated_ingress_cannot_reserve() {
             owner: owner(),
         };
         check_refused(
-            lab.observe(
-                &competing,
-                Role::CatalogueController,
-                id("controller"),
-                Some(facts),
-            ),
+            lab.observe(&competing, Role::Publisher, owner().account, Some(facts)),
             Reason::Reserved,
         );
         assert!(
@@ -199,7 +179,7 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
         history([original.release.clone()]),
     );
     lab.accept(&candidate, &replacement, "independent-fixed-version");
-    let receipt = id("candidate-only");
+    let receipt = id("receipt-request-cancel");
     let input = ingress(
         "cancel",
         lab.entry_scope(),
@@ -213,33 +193,30 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
         Reason::EvidenceUnavailable,
     );
     let prior = lab.entry().offering.unwrap();
-    let facts = Facts::Cancelled {
-        cancellation: Cancellation {
-            receipt,
-            request: input.request.clone(),
-            candidate: replacement.proposal.clone(),
-            candidate_head: replacement.head,
-            candidate_request: candidate.request.clone(),
-            review: ReviewCustody::Settled {
-                original: id("cancelled-original-review"),
-                review: id("review-independent-fixed-version"),
-                round: 1,
-                candidate: replacement.proposal,
-                request: candidate.request,
-                findings: Default::default(),
-                posting: id("settled-posting"),
-            },
-            scope: CancellationScope::CandidateOnly {
-                retained: Box::new(prior),
-                custody: id("original-custody"),
-            },
+    let admission = lab.admitted(&candidate);
+    let cancellation = Cancellation {
+        receipt,
+        request: input.request.clone(),
+        candidate: replacement.proposal.clone(),
+        candidate_head: replacement.head.clone(),
+        candidate_request: candidate.request.clone(),
+        review: ReviewCustody::Settled {
+            original: id("cancelled-original-review"),
+            review: admission.review,
+            round: 1,
+            candidate: replacement.proposal,
+            request: candidate.request,
+            head: replacement.head,
+            findings: Default::default(),
+            posting: id("settled-posting"),
+        },
+        scope: CancellationScope::CandidateOnly {
+            retained: Box::new(prior),
+            custody: id("original-custody"),
         },
     };
     lab.reopen();
-    applied(
-        lab.observe(&input, Role::Maintainer, id("maintainer"), Some(facts)),
-        Phase::Blocked,
-    );
+    applied(lab.cancel(&input, cancellation), Phase::Blocked);
     assert_eq!(
         lab.entry().offering.unwrap().status_receipt,
         Some(block.identity)
@@ -252,7 +229,7 @@ fn rejected_or_cancelled_candidate_keeps_original_block_and_targeted_restoration
         Phase::Listed,
     );
     assert!(lab.entry().is_served);
-    assert_eq!(lab.owners.calls, 0);
+    assert_eq!(lab.owners.calls, 5);
 }
 
 #[test]
@@ -341,7 +318,8 @@ fn whole_entry_cancellation_can_settle_both_review_phases() {
         if accept {
             lab.accept(&candidate, &pin, "accepted");
         }
-        let receipt = id("full-cancellation");
+        let admission = lab.admitted(&candidate);
+        let receipt = id("receipt-request-cancel-whole");
         let cancelled = ingress(
             "cancel-whole",
             lab.entry_scope(),
@@ -350,36 +328,28 @@ fn whole_entry_cancellation_can_settle_both_review_phases() {
                 action: StatusAction::Withdrawn,
             },
         );
-        let facts = Facts::Cancelled {
-            cancellation: Cancellation {
-                receipt,
-                request: cancelled.request.clone(),
-                candidate: pin.proposal.clone(),
-                candidate_head: pin.head,
-                candidate_request: candidate.request.clone(),
-                review: ReviewCustody::Settled {
-                    original: id("settled-review"),
-                    review: id(if accept {
-                        "review-accepted"
-                    } else {
-                        "admitted-review"
-                    }),
-                    round: 1,
-                    candidate: pin.proposal,
-                    request: candidate.request,
-                    findings: Default::default(),
-                    posting: id("settled-posting"),
-                },
-                scope: CancellationScope::WholeEntry {
-                    history: history([]),
-                    withdrawn: vec![],
-                },
+        let cancellation = Cancellation {
+            receipt,
+            request: cancelled.request.clone(),
+            candidate: pin.proposal.clone(),
+            candidate_head: pin.head.clone(),
+            candidate_request: candidate.request.clone(),
+            review: ReviewCustody::Settled {
+                original: id("settled-review"),
+                review: admission.review,
+                round: 1,
+                candidate: pin.proposal,
+                request: candidate.request,
+                head: pin.head,
+                findings: Default::default(),
+                posting: id("settled-posting"),
+            },
+            scope: CancellationScope::WholeEntry {
+                history: history([]),
+                withdrawn: vec![],
             },
         };
-        applied(
-            lab.observe(&cancelled, Role::Maintainer, id("maintainer"), Some(facts)),
-            Phase::Withdrawn,
-        );
+        applied(lab.cancel(&cancelled, cancellation), Phase::Withdrawn);
         assert!(lab.entry().candidate.is_none());
         assert!(!lab.entry().is_served);
     }
@@ -470,11 +440,11 @@ fn verified_no_effect_is_the_only_retry_path_and_reuses_identity() {
         }
     );
     assert_eq!((lab.owners.calls, lab.owners.writes), (2, 1));
-    let ProviderOutcome::Committed { claim, .. } = &lab.owners.replies[0] else {
+    let ProviderOutcome::Committed { effect } = &lab.owners.replies[0] else {
         panic!("missing original result")
     };
-    assert_eq!(claim.key, original);
-    assert_eq!(claim.attempt, 2);
+    assert_eq!(effect.claim.key, original);
+    assert_eq!(effect.claim.attempt, 2);
 }
 
 #[test]
@@ -539,7 +509,7 @@ fn a_move_fences_an_already_prepared_publication_and_invalidates_acceptance() {
     );
     assert_eq!(lab.entry().offering.unwrap().release, prior.release);
     assert!(lab.entry().is_served);
-    assert_eq!(lab.owners.calls, 0);
+    assert_eq!(lab.owners.calls, 3);
 }
 
 #[test]
@@ -595,25 +565,19 @@ fn publication_requires_independent_current_review_and_keeps_the_old_block() {
         history([old.release.clone(), new.release.clone()]),
     );
     let acceptance = lab.accept(&submitted, &reverted, "blocked-republish-review");
-    let publication = id("try-blocked-version");
-    let input = ingress(
-        "invalid-publication",
-        lab.entry_scope(),
-        Event::E298 {
-            acceptance: acceptance.clone(),
-            publication: publication.clone(),
+    let request = EffectRequest {
+        original: id("try-blocked-version"),
+        scope: lab.entry_scope(),
+        effect: Effect::Publish {
+            acceptance,
+            pin: reverted,
+            history: history([old.release.clone(), new.release.clone()]),
+            version_clear: id("claimed-clear"),
         },
-    );
-    let facts = Facts::Published {
-        receipt: publication,
-        acceptance,
-        owner: owner(),
-        commit: catalogue(Some(&reverted)),
-        history: history([old.release.clone(), new.release.clone()]),
-        version_clear: id("claimed-clear"),
     };
+    lab.owners.permission = Some(permit(&request));
     check_refused(
-        lab.observe(&input, Role::Maintainer, id("maintainer"), Some(facts)),
+        lab.controller.prepare(&mut lab.owners, &request).unwrap(),
         Reason::InvalidPublication,
     );
     assert_eq!(lab.entry().offering.unwrap().release, new.release);
@@ -640,12 +604,7 @@ fn racing_first_publisher_observations_share_one_store_commit() {
     let mut lab = Lab::new();
     let (input, facts) = opening("reserve");
     applied(
-        lab.observe(
-            &input,
-            Role::CatalogueController,
-            id("controller"),
-            Some(facts),
-        ),
+        lab.observe(&input, Role::Publisher, owner().account, Some(facts)),
         Phase::Proposed,
     );
     let (input, facts) = claim_proof();

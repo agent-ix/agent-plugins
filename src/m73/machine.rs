@@ -31,6 +31,7 @@ pub(crate) struct Candidate {
     pub pin: Pin,
     pub request: Id,
     pub claim_revision: u64,
+    pub admission: Option<ReviewAdmission>,
     pub acceptance: Option<Assessment>,
 }
 
@@ -44,6 +45,22 @@ pub(crate) struct Entry {
     pub offering: Option<Offering>,
     pub previous_candidates: Vec<Candidate>,
     pub previous_offerings: Vec<Offering>,
+}
+
+impl Entry {
+    fn target(&self, release: &Release) -> Option<&Offering> {
+        self.offering
+            .iter()
+            .chain(self.previous_offerings.iter().rev())
+            .find(|item| &item.release == release)
+    }
+
+    fn target_mut(&mut self, release: &Release) -> Option<&mut Offering> {
+        self.offering
+            .iter_mut()
+            .chain(self.previous_offerings.iter_mut().rev())
+            .find(|item| &item.release == release)
+    }
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -265,13 +282,13 @@ impl Catalogue {
 
 pub(crate) fn role(event: &Event) -> Role {
     match event {
-        Event::E294 { .. } | Event::E001Proof { .. } => Role::CatalogueController,
+        Event::E294 { .. } | Event::E296 { .. } => Role::Publisher,
+        Event::E001Proof { .. } => Role::CatalogueController,
         Event::E001Disposition { .. }
         | Event::E295V1 { .. }
         | Event::E295V2 { .. }
         | Event::E298 { .. }
         | Event::E299 { .. } => Role::Maintainer,
-        Event::E296 { .. } => Role::Publisher,
         Event::E297 { .. } => Role::IndependentReviewer,
     }
 }
@@ -388,14 +405,18 @@ fn retire(entry: &mut Entry) {
 }
 
 fn check_review_custody(custody: &ReviewCustody, item: &Candidate) -> Result<()> {
-    let (candidate, request, original) = match custody {
+    let (candidate, request, head, original) = match custody {
         ReviewCustody::NoReview {
             original,
             candidate,
             request,
+            head,
         } => {
-            require(item.acceptance.is_none(), Reason::InvalidReview)?;
-            (candidate, request, original)
+            require(
+                item.admission.is_none() && item.acceptance.is_none(),
+                Reason::InvalidReview,
+            )?;
+            (candidate, request, head, original)
         }
         ReviewCustody::Settled {
             original,
@@ -403,6 +424,7 @@ fn check_review_custody(custody: &ReviewCustody, item: &Candidate) -> Result<()>
             round,
             candidate,
             request,
+            head,
             findings,
             posting,
         }
@@ -412,6 +434,7 @@ fn check_review_custody(custody: &ReviewCustody, item: &Candidate) -> Result<()>
             round,
             candidate,
             request,
+            head,
             findings,
             posting,
         } => {
@@ -420,16 +443,23 @@ fn check_review_custody(custody: &ReviewCustody, item: &Candidate) -> Result<()>
                 Reason::InvalidReview,
             )?;
             require(
-                item.acceptance.as_ref().is_none_or(|accepted| {
-                    accepted.admission.review == *review && accepted.admission.round == *round
+                item.admission.as_ref().is_some_and(|admission| {
+                    admission.review == *review
+                        && admission.round == *round
+                        && admission.request == *request
+                        && admission.candidate == *candidate
+                        && admission.head == *head
                 }),
                 Reason::InvalidReview,
             )?;
-            (candidate, request, original)
+            (candidate, request, head, original)
         }
     };
     require(
-        candidate == &item.pin.proposal && request == &item.request && original.valid(),
+        candidate == &item.pin.proposal
+            && request == &item.request
+            && head == &item.pin.head
+            && original.valid(),
         Reason::InvalidReview,
     )
 }
@@ -527,9 +557,66 @@ fn scoped_history_receipts(
     Ok(())
 }
 
+fn check_voluntary_offerings(
+    cat: &Catalogue,
+    claim: &Id,
+    offerings: &[DepartureOffering],
+) -> Result<()> {
+    let retained: Vec<_> = cat
+        .entries
+        .iter()
+        .filter(|entry| &entry.claim == claim)
+        .filter_map(|entry| {
+            entry
+                .offering
+                .as_ref()
+                .map(|offering| (&entry.id, offering))
+        })
+        .collect();
+    if retained.len() != offerings.len()
+        || !retained.into_iter().all(|(entry, offering)| {
+            offerings.iter().any(|receipt| {
+                &receipt.entry == entry
+                    && &receipt.offering == offering
+                    && receipt.authority.valid()
+            })
+        })
+    {
+        return Err(hold(Reason::IncompleteHistory));
+    }
+    Ok(())
+}
+
+fn check_involuntary_offerings(
+    cat: &Catalogue,
+    claim: &Id,
+    catalogue: &CatalogueCommit,
+    original: &Id,
+    history: &HistoryCut,
+    dispositions: &[StatusReceipt],
+) -> Result<()> {
+    cat.verify_history(claim, None, history)?;
+    require(
+        history.catalogue_revision == catalogue.base,
+        Reason::StaleRevision,
+    )?;
+    scoped_history_receipts(
+        cat,
+        history,
+        dispositions,
+        &[StatusAction::Advisory, StatusAction::Blocked],
+    )?;
+    require(
+        dispositions
+            .iter()
+            .all(|receipt| &receipt.request == original && &receipt.catalogue == catalogue),
+        Reason::InvalidStatus,
+    )
+}
+
 pub(crate) struct Applied {
     pub transitions: Vec<Transition>,
-    pub permission: Option<Permission>,
+    pub permissions: Vec<Permission>,
 }
 
 #[implements("FR-1627-AC-1", "FR-1627-AC-2", "FR-1627-AC-3")]
@@ -538,7 +625,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
     let scope = &input.scope;
     cat.check_scope(scope)?;
     let mut transitions = Vec::new();
-    let mut permission = None;
+    let mut permissions = Vec::new();
     match (&input.event, &verified.facts) {
         (
             Event::E294 { name, owner },
@@ -553,6 +640,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 scope.entry.is_none()
                     && name == confirmed
                     && owner == bound
+                    && verified.authority.actor == owner.account
                     && owner.account.valid()
                     && owner.source.valid()
                     && name_valid(name)
@@ -638,6 +726,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 history,
                 review,
                 permission: permit,
+                supersession,
             },
         ) => {
             require(
@@ -669,7 +758,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
             let old = cat
                 .entry(entry_id)
                 .and_then(|entry| entry.candidate.as_ref());
-            let (rule, effect) = if let Some(old) = old {
+            let rule = if let Some(old) = old {
                 require(
                     old.pin != *pin
                         && (old.pin.head != pin.head
@@ -685,21 +774,37 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                     .as_ref()
                     .ok_or_else(|| hold(Reason::EvidenceUnavailable))?;
                 check_review_custody(review, old)?;
-                (
-                    Rule::RevisionReplace,
-                    Effect::SupersedeAndRequestReview {
-                        pin: pin.clone(),
-                        prior: review.clone(),
-                    },
-                )
+                match (review, supersession) {
+                    (ReviewCustody::NoReview { .. }, None) => {}
+                    (ReviewCustody::NoReview { .. }, Some(_)) => {
+                        return Err(refuse(Reason::InvalidReview));
+                    }
+                    (_, Some(permission)) => {
+                        let expected = EffectRequest {
+                            original: input.request.clone(),
+                            scope: scope.clone(),
+                            effect: Effect::SupersedeReview {
+                                replacement: pin.clone(),
+                                prior: review.clone(),
+                            },
+                        };
+                        check_permission(permission, &expected)?;
+                        permissions.push(permission.as_ref().clone());
+                    }
+                    (_, None) => return Err(hold(Reason::PermissionUnavailable)),
+                }
+                Rule::RevisionReplace
             } else {
-                require(review.is_none(), Reason::InvalidReview)?;
-                (Rule::Submit, Effect::RequestReview { pin: pin.clone() })
+                require(
+                    review.is_none() && supersession.is_none(),
+                    Reason::InvalidReview,
+                )?;
+                Rule::Submit
             };
             let expected = EffectRequest {
                 original: input.request.clone(),
                 scope: scope.clone(),
-                effect,
+                effect: Effect::RequestReview { pin: pin.clone() },
             };
             check_permission(permit, &expected)?;
             if cat.entry(entry_id).is_none() {
@@ -721,10 +826,11 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 pin: pin.clone(),
                 request: input.request.clone(),
                 claim_revision,
+                admission: None,
                 acceptance: None,
             });
             entry.revision = advance(entry.revision)?;
-            permission = Some(permit.as_ref().clone());
+            permissions.push(permit.as_ref().clone());
         }
         (
             Event::E297 { review, assessment },
@@ -757,6 +863,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                     && review.valid()
                     && assessment.valid()
                     && verdict.admission.round > 0
+                    && item.admission.as_ref() == Some(&verdict.admission)
                     && verdict.admission.request == item.request
                     && verdict.admission.candidate == item.pin.proposal
                     && verdict.admission.head == item.pin.head
@@ -798,6 +905,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 publication,
             },
             Facts::Published {
+                effect: _,
                 receipt,
                 acceptance: approved,
                 owner,
@@ -872,7 +980,10 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 receipt,
                 action: StatusAction::Withdrawn,
             },
-            Facts::Cancelled { cancellation },
+            Facts::Cancelled {
+                cancellation,
+                effect: _,
+            },
         ) => {
             require(
                 receipt == &cancellation.receipt && input.request == cancellation.request,
@@ -887,7 +998,7 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
     }
     Ok(Applied {
         transitions,
-        permission,
+        permissions,
     })
 }
 
@@ -1036,25 +1147,12 @@ fn apply_publisher(
                 claim.phase == Phase::Claimed && &claim.owner == previous && catalogue.valid(),
                 Reason::InvalidPublisher,
             )?;
+            check_voluntary_offerings(cat, &scope.claim, offerings)?;
             let affected: Vec<_> = cat
                 .entries
                 .iter_mut()
                 .filter(|entry| entry.claim == scope.claim)
                 .collect();
-            require(
-                offerings.len()
-                    == affected
-                        .iter()
-                        .filter(|entry| entry.offering.is_some())
-                        .count()
-                    && offerings
-                        .iter()
-                        .map(|item| &item.entry)
-                        .collect::<BTreeSet<_>>()
-                        .len()
-                        == offerings.len(),
-                Reason::InvalidStatus,
-            )?;
             for entry in affected {
                 if let Some(offering) = &mut entry.offering {
                     let proof = offerings
@@ -1088,18 +1186,13 @@ fn apply_publisher(
                     && history.catalogue_revision == catalogue.base,
                 Reason::InvalidPublisher,
             )?;
-            cat.verify_history(&scope.claim, None, history)?;
-            scoped_history_receipts(
+            check_involuntary_offerings(
                 cat,
+                &scope.claim,
+                catalogue,
+                &input.request,
                 history,
                 dispositions,
-                &[StatusAction::Advisory, StatusAction::Blocked],
-            )?;
-            require(
-                dispositions.iter().all(|receipt| {
-                    receipt.request == input.request && receipt.catalogue == *catalogue
-                }),
-                Reason::InvalidStatus,
             )?;
             for entry in cat
                 .entries
@@ -1158,36 +1251,43 @@ fn apply_status(
         .ok_or_else(|| refuse(Reason::WrongScope))?;
     let entry = cat.entry(id).ok_or_else(|| refuse(Reason::WrongScope))?;
     let offered = entry
-        .offering
-        .as_ref()
+        .target(&receipt.target.release)
         .ok_or_else(|| refuse(Reason::InvalidStatus))?;
-    let target = ListedRelease {
-        entry: id.clone(),
-        release: offered.release.clone(),
-    };
+    let target = &receipt.target;
+    require(&target.entry == id, Reason::WrongScope)?;
     cat.verify_history(&scope.claim, Some(id), history)?;
     require(
-        history.releases.contains(&target) && history.catalogue_revision == receipt.catalogue.base,
+        history.releases.contains(target) && history.catalogue_revision == receipt.catalogue.base,
         Reason::InvalidStatus,
     )?;
-    validate_status(receipt, &target, Some(offered))?;
+    validate_status(receipt, target, Some(offered))?;
     if receipt.action == StatusAction::Restored {
         require(claim.phase == Phase::Claimed, Reason::InvalidPublisher)?;
     }
-    let mut rule = next_status(receipt.action).1;
-    if matches!(entry.phase, Phase::Reviewing | Phase::Accepted) {
-        rule = match rule {
+    let current = entry
+        .offering
+        .as_ref()
+        .is_some_and(|offer| offer.release == target.release);
+    let rule = if current && matches!(entry.phase, Phase::Reviewing | Phase::Accepted) {
+        Some(match next_status(receipt.action).1 {
             Rule::Advisory => Rule::PriorAdvisory,
             Rule::Block => Rule::PriorBlock,
             Rule::Restore => Rule::PriorRestore,
             _ => return Err(refuse(Reason::InvalidStatus)),
-        };
-    }
+        })
+    } else {
+        current.then(|| next_status(receipt.action).1)
+    };
     let entry = cat.entry_mut(id)?;
-    take(&entry.id, &mut entry.phase, rule, transitions)?;
-    if let Some(offering) = &mut entry.offering {
-        record_status(offering, receipt);
+    if let Some(rule) = rule {
+        take(&entry.id, &mut entry.phase, rule, transitions)?;
     }
+    record_status(
+        entry
+            .target_mut(&target.release)
+            .ok_or_else(|| hold(Reason::ConflictingEvidence))?,
+        receipt,
+    );
     entry.revision = advance(entry.revision)?;
     cat.statuses.push(receipt.clone());
     Ok(())
@@ -1199,45 +1299,12 @@ fn cancel(
     receipt: &Cancellation,
     transitions: &mut Vec<Transition>,
 ) -> Result<()> {
+    require(receipt.receipt.valid(), Reason::InvalidStatus)?;
+    let rule = check_cancellation(cat, scope, &receipt.request, &receipt.plan())?;
     let id = scope
         .entry
         .as_ref()
         .ok_or_else(|| refuse(Reason::WrongScope))?;
-    let entry = cat.entry(id).ok_or_else(|| refuse(Reason::WrongScope))?;
-    let item = candidate(entry)?;
-    require(
-        receipt.receipt.valid()
-            && receipt.candidate == item.pin.proposal
-            && receipt.candidate_request == item.request
-            && receipt.candidate_head == item.pin.head,
-        Reason::InvalidStatus,
-    )?;
-    check_review_custody(&receipt.review, item)?;
-    let rule = match &receipt.scope {
-        CancellationScope::WholeEntry { history, withdrawn } => {
-            cat.verify_history(&scope.claim, Some(id), history)?;
-            scoped_history_receipts(cat, history, withdrawn, &[StatusAction::Withdrawn])?;
-            require(
-                withdrawn.iter().all(|status| {
-                    status.request == receipt.request
-                        && status.catalogue.base == history.catalogue_revision
-                }),
-                Reason::InvalidStatus,
-            )?;
-            Rule::WithdrawEntry
-        }
-        CancellationScope::CandidateOnly { retained, custody } => {
-            if entry.offering.as_ref() != Some(retained.as_ref()) || !custody.valid() {
-                return Err(hold(Reason::ConflictingEvidence));
-            }
-            match retained.condition {
-                Condition::Listed => Rule::WithdrawCandidateListed,
-                Condition::Advisory => Rule::WithdrawCandidateAdvisory,
-                Condition::Blocked => Rule::WithdrawCandidateBlocked,
-                Condition::Withdrawn => return Err(refuse(Reason::InvalidStatus)),
-            }
-        }
-    };
     let entry = cat.entry_mut(id)?;
     take(&entry.id, &mut entry.phase, rule, transitions)?;
     retire(entry);
@@ -1258,6 +1325,56 @@ fn cancel(
         cat.statuses.extend(withdrawn.iter().cloned());
     }
     Ok(())
+}
+
+fn check_cancellation(
+    cat: &Catalogue,
+    scope: &Scope,
+    original: &Id,
+    plan: &CancellationPlan,
+) -> Result<Rule> {
+    let id = scope
+        .entry
+        .as_ref()
+        .ok_or_else(|| refuse(Reason::WrongScope))?;
+    let entry = cat.entry(id).ok_or_else(|| refuse(Reason::WrongScope))?;
+    require(
+        matches!(entry.phase, Phase::Reviewing | Phase::Accepted),
+        Reason::WrongPhase,
+    )?;
+    let item = candidate(entry)?;
+    require(
+        plan.candidate == item.pin.proposal
+            && plan.candidate_request == item.request
+            && plan.candidate_head == item.pin.head,
+        Reason::InvalidStatus,
+    )?;
+    check_review_custody(&plan.review, item)?;
+    match &plan.scope {
+        CancellationScope::WholeEntry { history, withdrawn } => {
+            cat.verify_history(&scope.claim, Some(id), history)?;
+            scoped_history_receipts(cat, history, withdrawn, &[StatusAction::Withdrawn])?;
+            require(
+                withdrawn.iter().all(|status| {
+                    &status.request == original
+                        && status.catalogue.base == history.catalogue_revision
+                }),
+                Reason::InvalidStatus,
+            )?;
+            Ok(Rule::WithdrawEntry)
+        }
+        CancellationScope::CandidateOnly { retained, custody } => {
+            if entry.offering.as_ref() != Some(retained.as_ref()) || !custody.valid() {
+                return Err(hold(Reason::ConflictingEvidence));
+            }
+            match retained.condition {
+                Condition::Listed => Ok(Rule::WithdrawCandidateListed),
+                Condition::Advisory => Ok(Rule::WithdrawCandidateAdvisory),
+                Condition::Blocked => Ok(Rule::WithdrawCandidateBlocked),
+                Condition::Withdrawn => Err(refuse(Reason::InvalidStatus)),
+            }
+        }
+    }
 }
 
 pub(crate) fn check_permission(permission: &Permission, request: &EffectRequest) -> Result<()> {
@@ -1298,7 +1415,7 @@ pub(crate) fn validate_effect(
             successor,
             proof,
             commit,
-            history,
+            departure,
         } => {
             require(
                 entry.is_none()
@@ -1349,17 +1466,38 @@ pub(crate) fn validate_effect(
                 _ => return Err(refuse(Reason::InvalidPublisher)),
             }
             if *action == PublisherAction::Removed && claim.phase == Phase::Claimed {
-                let history = history
-                    .as_ref()
-                    .ok_or_else(|| hold(Reason::IncompleteHistory))?;
-                cat.verify_history(&claim.id, None, history)?;
-                require(
-                    history.catalogue_revision == commit.base,
-                    Reason::StaleRevision,
-                )?;
+                match departure.as_deref() {
+                    Some(DeparturePlan::Voluntary { history, offerings }) => {
+                        cat.verify_history(&claim.id, None, history)?;
+                        require(
+                            history.catalogue_revision == commit.base,
+                            Reason::StaleRevision,
+                        )?;
+                        check_voluntary_offerings(cat, &claim.id, offerings)?;
+                    }
+                    Some(DeparturePlan::Involuntary {
+                        history,
+                        dispositions,
+                    }) => {
+                        check_involuntary_offerings(
+                            cat,
+                            &claim.id,
+                            commit,
+                            &request.original,
+                            history,
+                            dispositions,
+                        )?;
+                    }
+                    None => return Err(hold(Reason::IncompleteHistory)),
+                }
+            } else {
+                require(departure.is_none(), Reason::InvalidPublisher)?;
             }
         }
-        Effect::RequestReview { pin } | Effect::SupersedeAndRequestReview { pin, .. } => {
+        Effect::RequestReview { pin }
+        | Effect::SupersedeReview {
+            replacement: pin, ..
+        } => {
             require(
                 claim.phase == Phase::Claimed
                     && entry.is_some_and(|entry| {
@@ -1372,6 +1510,15 @@ pub(crate) fn validate_effect(
                     }),
                 Reason::InvalidPin,
             )?;
+            if let Effect::SupersedeReview { prior, .. } = &request.effect {
+                let old = entry
+                    .and_then(|entry| entry.previous_candidates.last())
+                    .ok_or_else(|| refuse(Reason::InvalidReview))?;
+                check_review_custody(prior, old)?;
+            }
+        }
+        Effect::CancelCandidate { plan } => {
+            check_cancellation(cat, &request.scope, &request.original, plan)?;
         }
         Effect::Publish {
             acceptance,
@@ -1413,7 +1560,7 @@ pub(crate) fn validate_effect(
                 commit.valid()
                     && entry.is_some_and(|entry| {
                         entry.id == target.entry
-                            && entry.offering.as_ref().is_some_and(|offering| {
+                            && entry.target(&target.release).is_some_and(|offering| {
                                 offering.release == target.release
                                     && offering.status_revision == *status_revision
                                     && match action {
