@@ -1236,6 +1236,7 @@ fn cancel(
     let entry = cat.entry_mut(id)?;
     take(&entry.id, &mut entry.phase, rule, transitions)?;
     retire(entry);
+    entry.revision = advance(entry.revision)?;
     if let CancellationScope::WholeEntry { withdrawn, .. } = &receipt.scope {
         for offering in entry
             .offering
@@ -1251,7 +1252,6 @@ fn cancel(
         }
         cat.statuses.extend(withdrawn.iter().cloned());
     }
-    entry.revision = advance(entry.revision)?;
     Ok(())
 }
 
@@ -1390,4 +1390,64 @@ pub(crate) fn validate_effect(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ix_trace_rs::trace;
+
+    #[test]
+    #[trace("FR-1627-AC-1", "FR-1627-AC-2")]
+    fn generated_rows_match_the_independent_formal_edges() {
+        let formal = include_str!("../../spec/formal/M73.fsl");
+        let expected: BTreeSet<_> = formal
+            .lines()
+            .filter_map(|line| {
+                let edge = line.trim().strip_prefix("Edge {source: Phase::")?;
+                let (source, rest) = edge.split_once(", target: Phase::").unwrap();
+                let (target, rule) = rest.split_once(", rule: Rule::").unwrap();
+                let (rule, _) = rule.split_once('}').unwrap();
+                Some((source.to_string(), target.to_string(), rule.to_string()))
+            })
+            .collect();
+        let actual: BTreeSet<_> = ROWS
+            .iter()
+            .map(|row| {
+                (
+                    format!("{:?}", row.from),
+                    format!("{:?}", row.to),
+                    format!("{:?}", row.rule),
+                )
+            })
+            .collect();
+        assert_eq!(expected.len(), 49);
+        assert_eq!(expected, actual);
+        let subject = Id {
+            issuer: "formal".into(),
+            id: "subject".into(),
+        };
+        for row in ROWS {
+            let mut phase = row.from;
+            let mut transitions = Vec::new();
+            assert!(take(&subject, &mut phase, row.rule, &mut transitions).is_ok());
+            assert_eq!(
+                transitions,
+                [Transition {
+                    row: row.id.into(),
+                    subject: subject.clone(),
+                    from: row.from,
+                    to: row.to
+                }]
+            );
+            assert_eq!(phase, row.to);
+        }
+        for forbidden in [Phase::Unopened, Phase::Withdrawn, Phase::Left] {
+            let mut phase = forbidden;
+            let mut transitions = Vec::new();
+            assert!(take(&subject, &mut phase, Rule::Publish, &mut transitions).is_err());
+            assert_eq!(phase, forbidden);
+            assert!(transitions.is_empty());
+        }
+    }
 }

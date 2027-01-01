@@ -8,6 +8,30 @@ The reviewer is not the author of the change. The publisher controls the branch 
 the pull request until the merge, so rely only on what is on `main` and what you
 check yourself.
 
+## Read the catalogue controller
+
+Run M73 from the trusted, complete maintainer checkout. Configure
+`M73_TRUSTED_CHECKOUT` with that checkout's absolute path and
+`M73_DATABASE` with the catalogue's private database path outside any checkout.
+Keep one authoritative database for the catalogue. Use `make m73
+M73_COMMAND=baseline` to read the Git commit and exact catalogue and index
+objects from `origin/main`. Refresh the trusted checkout through the ordinary
+repository process before starting review.
+
+`m73 inspect` reads a publisher identity from standard input and returns its
+current entry states and offering custody. `m73 observe` receives an original
+event reference and coordinates. `m73 prepare` reserves a distinct effect for
+the exact accepted head or requested status revision. `m73 drive` takes the
+returned original intent identity, compares the current grant and all provider
+coordinates, and reads back the original effect after admission. Each command
+expects one typed JSON document, and a held or refused decision exits 2. Keep the
+original occurrence and intent keys through a hold or an interrupted reply.
+
+The current protected owner interface returns a hold. Continue the read-only
+checks below as applicable and keep the operation pending until a qualified
+provider can admit the current fence. A provider which can compare only the
+candidate head is insufficient for the catalogue effect.
+
 ## Start each review
 
 1. Check out the pull request and merge `main` into it:
@@ -87,15 +111,16 @@ steps below explain each rule and what you still decide yourself.
    git status --short
    git diff --name-only origin/main HEAD
    ```
-4. Comment on the pull request with the full commit ID and what you checked.
-5. Merge exactly that commit:
+4. Record the exact full commit, the evidence and the accepted review separately.
+5. Submit the original scoped claim, publication or status effect through the
+   catalogue controller. The provider admits it only with the current grant,
+   base, head, claim and affected entry or status revisions. Read the exact
+   committed catalogue and index outcome under the same intent before reporting
+   success.
 
-   ```bash
-   gh pr merge <number> --squash --match-head-commit <full commit ID>
-   ```
-
-If somebody else pushes a commit after you started, begin again at
-[the first step](#start-each-review), also when no digest changed.
+If the candidate, publisher binding, authority or status changes, read the
+controller's hold and reconcile the original before selecting new work. A
+withdrawal record keeps the original target and digest history.
 
 ## Review a claim
 
