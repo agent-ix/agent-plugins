@@ -854,6 +854,8 @@ pub enum ErrorCode {
     StoredData,
     Input,
     Git,
+    /// Readable native records prove an invalid or stale candidate.
+    NativeConflict,
 }
 
 impl ErrorCode {
@@ -863,10 +865,17 @@ impl ErrorCode {
             Self::StoredData => "stored_data",
             Self::Input => "input",
             Self::Git => "git",
+            Self::NativeConflict => "native_conflict",
         }
     }
     pub fn all() -> &'static [Self] {
-        &[Self::Store, Self::StoredData, Self::Input, Self::Git]
+        &[
+            Self::Store,
+            Self::StoredData,
+            Self::Input,
+            Self::Git,
+            Self::NativeConflict,
+        ]
     }
     pub fn from_code(code: &str) -> Option<Self> {
         Self::all()

@@ -5,7 +5,7 @@ use std::{
 };
 
 use agent_plugins_m73::m73::{
-    Decision, Effect, EffectRequest, Event, Facts, Id, Ingress, Owners, Phase, Pin,
+    Decision, Effect, EffectRequest, Event, Facts, Id, Ingress, IntentKey, Owners, Phase, Pin,
     PublisherOutcome, Read, Reason, Role, Scope,
     trusted::{HeldOwners, TrustedCatalogue},
 };
@@ -182,7 +182,7 @@ impl NativeFixture {
         let state = if left { "left" } else { "active" };
         std::fs::write(repo.join("publishers/acme.md"), format!("# acme\n\n| Field | Value |\n|---|---|\n| GitHub account | acme |\n| Account ID | 1234567 |\n| Repository | {location} |\n| Claim | https://github.com/agent-ix/agent-plugins/pull/42 |\n| Proof | {location}/blob/{}/ix-publisher.txt |\n| Accepted | 2027-01-01 by catalogue-maintainer |\n| State | {state} |\n", oid('a'))).unwrap();
     }
-    fn snapshot(&self, previous: Option<&str>) -> String {
+    fn snapshot_object(&self, previous: Option<&str>) -> String {
         let repo = self.repo();
         let mut stage = vec![
             "add",
@@ -196,12 +196,15 @@ impl NativeFixture {
         git(repo, &stage, None);
         let tree = git(repo, &["write-tree"], None);
         let parent = previous.map_or(String::new(), |oid| format!("parent {oid}\n"));
-        let object = format!(
+        format!(
             "tree {tree}\n{parent}{}\n\nM73 catalogue fixture\n",
             self.identity
-        );
+        )
+    }
+    fn snapshot(&self, previous: Option<&str>) -> String {
+        let object = self.snapshot_object(previous);
         git(
-            repo,
+            self.repo(),
             &["hash-object", "-w", "-t", "commit", "--stdin"],
             Some(&object),
         )
@@ -265,10 +268,16 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
     let mut held = catalogue.with_owners(HeldOwners);
     assert_eq!(held.current_ingress(&duplicate), Read::Conflicting);
     fixture.write("3.0.0", '3', false, true);
-    let pin = fixture.pin(fixture.snapshot(Some(&fixture.main)));
-    let checked = held.catalogue().candidate(&pin).unwrap();
-    assert_eq!(checked.head, pin.head);
-    assert_eq!(checked.release, pin.release);
+    let promised = fixture.snapshot_object(Some(&fixture.main));
+    let mut pin = pin("3.0.0", '3');
+    pin.base = fixture.main.clone();
+    pin.head = git(
+        fixture.repo(),
+        &["hash-object", "-t", "commit", "--stdin"],
+        Some(&promised),
+    );
+    pin.manifest_tree = git(fixture.repo(), &["rev-parse", ":catalog.json"], None);
+    pin.index_tree = git(fixture.repo(), &["rev-parse", ":ix-index.json"], None);
 
     let mut lab = Lab::new();
     let mut claimed = owner();
@@ -332,6 +341,10 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
     assert_eq!(held.authenticate_ingress(&proposal), Read::Unavailable);
     assert_eq!(held.permission(&operation), Read::Unavailable);
     let permission = permit(&operation);
+    let review_intent = IntentKey {
+        original: proposal.request.clone(),
+        permission: permission.reference.clone(),
+    };
     let mut independent = LabOwners {
         permission: Some(permission.clone()),
         ..LabOwners::default()
@@ -351,6 +364,44 @@ fn native_history_and_exact_candidate_join_independent_owners_at_the_application
         }),
     );
     let mut joined = fixture.catalogue().with_owners(independent);
+    let pending = lab.controller.observe(&mut joined, &proposal).unwrap();
+    assert!(!pending.replay);
+    assert_eq!(
+        pending.result,
+        Decision::Held {
+            reason: Reason::EvidenceUnavailable
+        }
+    );
+    assert!(lab.view().entries.is_empty());
+    assert_eq!(
+        lab.controller
+            .drive(&mut joined, &review_intent)
+            .unwrap()
+            .result,
+        Decision::Held {
+            reason: Reason::PermissionUnavailable
+        }
+    );
+    lab.reopen();
+    assert_eq!(
+        git(
+            fixture.repo(),
+            &["hash-object", "-w", "-t", "commit", "--stdin"],
+            Some(&promised)
+        ),
+        pin.head
+    );
+    assert_eq!(
+        git(
+            fixture.repo(),
+            &["rev-parse", "refs/remotes/origin/main"],
+            None
+        ),
+        pin.base
+    );
+    let checked = joined.catalogue().candidate(&pin).unwrap();
+    assert_eq!(checked.head, pin.head);
+    assert_eq!(checked.release, pin.release);
     assert!(matches!(
         joined.authenticate_ingress(&proposal),
         Read::Verified(_)

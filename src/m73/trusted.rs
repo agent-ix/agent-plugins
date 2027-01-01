@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
 use serde::{Deserialize, Serialize};
@@ -381,25 +381,21 @@ impl TrustedCatalogue {
     }
 
     fn evaluate_candidate(&self, pin: &Pin) -> Result<(NativeCandidate, NativeHistory), Error> {
-        if !pin.valid() || pin.base != self.baseline.main {
-            return Err(Error::new(
-                ErrorCode::Input,
-                "invalid candidate or stale trusted catalogue base",
-            ));
+        if !pin.valid() {
+            return Err(Error::new(ErrorCode::Input, "invalid candidate pin"));
         }
-        self.check_current_main()?;
-        git(
-            &self.repository,
-            &["merge-base", "--is-ancestor", &pin.base, &pin.head],
-        )?;
+        self.check_candidate_base(pin)?;
+        self.check_candidate_head(pin)?;
         let catalogue_blob = self.blob(&pin.head, "catalog.json")?;
         let index_blob = self.blob(&pin.head, "ix-index.json")?;
         if catalogue_blob != pin.manifest_tree || index_blob != pin.index_tree {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate manifest or index differs from the pin",
             ));
         }
+        let source = candidate_json(&self.repository, &catalogue_blob)?;
+        let generated = candidate_json(&self.repository, &index_blob)?;
         self.verify_index(&catalogue_blob, &index_blob)?;
         let (publisher, _) = pin
             .release
@@ -414,7 +410,7 @@ impl TrustedCatalogue {
                 .is_some_and(|record| record.state == "active")
         {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate has no active publisher record on main",
             ));
         }
@@ -424,7 +420,7 @@ impl TrustedCatalogue {
                 && item != &pin.release
         }) {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate substituted a historical release digest",
             ));
         }
@@ -439,18 +435,18 @@ impl TrustedCatalogue {
                         .any(|artifact| withdrawal.digests.contains(&artifact.digest)))
         }) {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate version or digest is withdrawn",
             ));
         }
-        let source = git_json(&self.repository, &catalogue_blob)?;
-        let generated = git_json(&self.repository, &index_blob)?;
         let before = git_json(&self.repository, &self.baseline.catalogue_blob)?;
         let previous = source_releases(&before)?;
-        let checked = source_releases(&source)?;
-        if checked != index_releases(&generated)? || !checked.contains(&pin.release) {
+        let checked = source_releases(&source).map_err(verified_native_conflict)?;
+        if checked != index_releases(&generated).map_err(verified_native_conflict)?
+            || !checked.contains(&pin.release)
+        {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate and generated index do not publish the exact release",
             ));
         }
@@ -487,7 +483,7 @@ impl TrustedCatalogue {
                 || !same_other_entries(&before, &source, &pin.release.module)
             {
                 return Err(Error::new(
-                    ErrorCode::Git,
+                    ErrorCode::NativeConflict,
                     "candidate changed another catalogue scope",
                 ));
             }
@@ -504,18 +500,57 @@ impl TrustedCatalogue {
         ))
     }
 
-    fn check_current_main(&self) -> Result<(), Error> {
+    fn current_main(&self) -> Result<String, Error> {
         let current = git(
             &self.repository,
             &["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"],
         )?;
-        if current.trim() == self.baseline.main {
-            Ok(())
-        } else {
-            Err(Error::new(
+        Ok(current.trim().to_owned())
+    }
+
+    fn check_current_main(&self) -> Result<(), Error> {
+        if self.current_main()? != self.baseline.main {
+            return Err(advanced_catalogue());
+        }
+        Ok(())
+    }
+
+    fn check_candidate_base(&self, pin: &Pin) -> Result<(), Error> {
+        let current = self.current_main()?;
+        if pin.base != current {
+            return Err(Error::new(
+                ErrorCode::NativeConflict,
+                "stale trusted catalogue base",
+            ));
+        }
+        if current != self.baseline.main {
+            return Err(advanced_catalogue());
+        }
+        Ok(())
+    }
+
+    fn check_candidate_head(&self, pin: &Pin) -> Result<(), Error> {
+        if git(&self.repository, &["cat-file", "-t", &pin.head])?.trim() != "commit" {
+            return Err(Error::new(
+                ErrorCode::NativeConflict,
+                "candidate head is not a commit",
+            ));
+        }
+        let status = git_output(
+            &self.repository,
+            &["merge-base", "--is-ancestor", &pin.base, &pin.head],
+        )?
+        .status;
+        match status.code() {
+            Some(0) => Ok(()),
+            Some(1) => Err(Error::new(
+                ErrorCode::NativeConflict,
+                "trusted catalogue base is not an ancestor of candidate head",
+            )),
+            _ => Err(Error::new(
                 ErrorCode::Git,
-                "trusted catalogue main moved during evidence collection",
-            ))
+                format!("trusted Git ancestry read failed: {status}"),
+            )),
         }
     }
 
@@ -546,7 +581,7 @@ impl TrustedCatalogue {
             .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
         if actual != proposed.as_bytes() {
             return Err(Error::new(
-                ErrorCode::Git,
+                ErrorCode::NativeConflict,
                 "candidate index differs from canonical catalogue projection",
             ));
         }
@@ -594,11 +629,10 @@ impl<O: Owners> CatalogueOwners<O> {
         let Some(entry) = input.scope.entry.as_ref() else {
             return Read::Conflicting;
         };
-        if self.catalogue.index_tool.is_none() {
-            return Read::Unavailable;
-        }
-        let Ok((candidate, history)) = self.catalogue.evaluate_candidate(pin) else {
-            return Read::Conflicting;
+        let (candidate, history) = match native_read(self.catalogue.evaluate_candidate(pin)) {
+            Read::Verified(value) => value,
+            Read::Unavailable => return Read::Unavailable,
+            Read::Conflicting => return Read::Conflicting,
         };
         let issuer = "agent-ix/agent-plugins";
         let reference = Id {
@@ -644,18 +678,12 @@ impl<O: Owners> CatalogueOwners<O> {
             } => pin,
             _ => return Read::Verified(()),
         };
-        if self.catalogue.index_tool.is_none() {
-            return Read::Unavailable;
-        }
         if self.checked.as_ref().is_some_and(|checked| checked.original.request == request.original
             && checked.original.scope == request.scope && matches!(&checked.original.event, Event::E296 { pin: selected } if selected == pin))
         {
-            return match self.catalogue.check_current_main() { Ok(()) => Read::Verified(()), Err(_) => Read::Conflicting };
+            return native_read(self.catalogue.check_candidate_base(pin));
         }
-        match self.catalogue.candidate(pin) {
-            Ok(_) => Read::Verified(()),
-            Err(_) => Read::Conflicting,
-        }
+        native_read(self.catalogue.candidate(pin).map(|_| ()))
     }
 }
 
@@ -668,13 +696,14 @@ impl<O: Owners> Owners for CatalogueOwners<O> {
         self.checked = None;
         match &input.event {
             Event::E294 { name, .. } => {
-                if self.catalogue.check_current_main().is_err() {
-                    return Read::Unavailable;
-                }
-                match self.catalogue.publisher(name) {
-                    Ok(None) => {}
-                    Ok(Some(_)) => return Read::Conflicting,
-                    Err(_) => return Read::Unavailable,
+                let publisher = self
+                    .catalogue
+                    .check_current_main()
+                    .and_then(|()| self.catalogue.publisher(name));
+                match native_read(publisher) {
+                    Read::Verified(None) => {}
+                    Read::Verified(Some(_)) | Read::Conflicting => return Read::Conflicting,
+                    Read::Unavailable => return Read::Unavailable,
                 }
             }
             Event::E296 { pin } => match self.check_submission(input, pin) {
@@ -695,8 +724,10 @@ impl<O: Owners> Owners for CatalogueOwners<O> {
             Some(checked) if checked.original == *input => checked,
             _ => return Read::Unavailable,
         };
-        if self.catalogue.check_current_main().is_err() {
-            return Read::Conflicting;
+        match native_read(self.catalogue.check_candidate_base(pin)) {
+            Read::Verified(()) => {}
+            Read::Unavailable => return Read::Unavailable,
+            Read::Conflicting => return Read::Conflicting,
         }
         let mut verified = match self.owners.ingress(input) {
             Read::Verified(verified) => verified,
@@ -797,8 +828,25 @@ fn run_ix(executable: &Path, cwd: &Path, args: &[&str]) -> Result<Vec<u8>, Error
     Ok(result.stdout)
 }
 
-fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
-    let output = Command::new("git")
+fn native_read<T>(result: Result<T, Error>) -> Read<T> {
+    match result {
+        Ok(value) => Read::Verified(value),
+        Err(error) if matches!(error.code, ErrorCode::Input | ErrorCode::NativeConflict) => {
+            Read::Conflicting
+        }
+        Err(_) => Read::Unavailable,
+    }
+}
+
+fn advanced_catalogue() -> Error {
+    Error::new(
+        ErrorCode::Git,
+        "trusted catalogue main moved during evidence collection",
+    )
+}
+
+fn git_output(repository: &Path, args: &[&str]) -> Result<Output, Error> {
+    Command::new("git")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -810,7 +858,11 @@ fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
         .arg(repository)
         .args(args)
         .output()
-        .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))?;
+        .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))
+}
+
+fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
+    let output = git_output(repository, args)?;
     if !output.status.success() {
         return Err(Error::new(
             ErrorCode::Git,
@@ -823,6 +875,22 @@ fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
 fn git_json(repository: &Path, oid: &str) -> Result<Value, Error> {
     serde_json::from_str(&git(repository, &["cat-file", "blob", oid])?)
         .map_err(|error| Error::new(ErrorCode::Git, error.to_string()))
+}
+
+fn candidate_json(repository: &Path, oid: &str) -> Result<Value, Error> {
+    let bytes = git_output(repository, &["cat-file", "blob", oid])?;
+    if !bytes.status.success() {
+        return Err(Error::new(
+            ErrorCode::Git,
+            format!("trusted Git blob read failed: {}", bytes.status),
+        ));
+    }
+    serde_json::from_slice(&bytes.stdout)
+        .map_err(|error| Error::new(ErrorCode::NativeConflict, error.to_string()))
+}
+
+fn verified_native_conflict(error: Error) -> Error {
+    Error::new(ErrorCode::NativeConflict, error.message)
 }
 
 fn publisher_index(document: &Value) -> Result<BTreeMap<String, String>, Error> {
