@@ -110,12 +110,7 @@ pub enum Event {
         current_owner: Owner,
     },
     E295V2 {
-        claim: Id,
-        claim_revision: u64,
-        request: Id,
-        evidence: Vec<Id>,
-        #[serde(flatten)]
-        disposition: E295Disposition,
+        payload: E295Payload,
     },
     E296 {
         pin: Pin,
@@ -148,6 +143,78 @@ pub enum E295Disposition {
     Removed {
         previous_owner: Owner,
     },
+}
+
+/// E295 v2 payload with canonical flat disposition and owner fields.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct E295Payload {
+    pub occurred_at: String,
+    pub claim: Id,
+    pub claim_revision: u64,
+    pub request: Id,
+    pub evidence: Vec<Id>,
+    #[serde(flatten)]
+    pub disposition: E295Disposition,
+}
+
+impl<'de> Deserialize<'de> for E295Payload {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Arm {
+            Activated,
+            Changed,
+            Removed,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            occurred_at: String,
+            claim: Id,
+            claim_revision: u64,
+            request: Id,
+            evidence: Vec<Id>,
+            disposition: Arm,
+            #[serde(default, deserialize_with = "present_owner")]
+            previous_owner: Option<Owner>,
+            #[serde(default, deserialize_with = "present_owner")]
+            current_owner: Option<Owner>,
+        }
+
+        fn present_owner<'de, D: serde::Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Owner>, D::Error> {
+            Owner::deserialize(deserializer).map(Some)
+        }
+
+        let wire = Wire::deserialize(deserializer)?;
+        let disposition = match (wire.disposition, wire.previous_owner, wire.current_owner) {
+            (Arm::Activated, None, Some(current_owner)) => {
+                E295Disposition::Activated { current_owner }
+            }
+            (Arm::Changed, Some(previous_owner), Some(current_owner)) => E295Disposition::Changed {
+                previous_owner,
+                current_owner,
+            },
+            (Arm::Removed, Some(previous_owner), None) => {
+                E295Disposition::Removed { previous_owner }
+            }
+            _ => {
+                return Err(serde::de::Error::custom(
+                    "invalid owner fields for E295 v2 disposition",
+                ));
+            }
+        };
+        Ok(Self {
+            occurred_at: wire.occurred_at,
+            claim: wire.claim,
+            claim_revision: wire.claim_revision,
+            request: wire.request,
+            evidence: wire.evidence,
+            disposition,
+        })
+    }
 }
 
 /// Catalogue controller's immutable publisher decision arm.
@@ -495,6 +562,9 @@ pub struct VerifiedIngress {
 pub enum Effect {
     Publisher {
         action: PublisherAction,
+        owner: Owner,
+        successor: Option<Owner>,
+        proof: Id,
         commit: CatalogueCommit,
         history: Option<HistoryCut>,
     },
@@ -508,11 +578,14 @@ pub enum Effect {
     Publish {
         acceptance: Id,
         pin: Pin,
+        history: HistoryCut,
+        version_clear: Id,
     },
     Status {
         target: ListedRelease,
         action: StatusAction,
         status_revision: u64,
+        lifted_cause: Option<Id>,
         commit: CatalogueCommit,
     },
 }
@@ -553,6 +626,7 @@ pub struct DispatchClaim {
     pub key: IntentKey,
     pub permission: Permission,
     pub attempt: u64,
+    pub catalogue_revision: Revisions,
 }
 
 /// Independently read evidence can be unavailable or conflict with the selected original.
@@ -621,6 +695,16 @@ pub struct Transition {
     pub to: Phase,
 }
 
+/// Original M73-owned fact projected by the move.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectedEvent {
+    pub occurrence: Id,
+    pub request: Id,
+    pub scope: Scope,
+    pub event: Event,
+}
+
 /// A settled result is immutable. Holds are retained as unsettled attempts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -629,6 +713,7 @@ pub enum Decision {
         transitions: Vec<Transition>,
         intents: Vec<IntentKey>,
         evidence: Vec<Id>,
+        events: Vec<ProjectedEvent>,
     },
     Refused {
         reason: Reason,

@@ -237,6 +237,7 @@ impl Controller {
                 transitions: applied.transitions,
                 intents,
                 evidence: verified.evidence,
+                events: project_event(input),
             };
             if let Some((decision, revision, outcome)) = publisher {
                 state.publisher_outcomes.push(PublisherOriginal {
@@ -318,6 +319,7 @@ impl Controller {
                 key: key.clone(),
                 permission: intent.permission.clone(),
                 attempt: intent.attempt,
+                catalogue_revision: intent.expected,
             };
             intent.state = IntentState::Claimed(claim.clone());
             Ok(Step::Dispatch(claim))
@@ -329,7 +331,9 @@ impl Controller {
                 self.update(|state| settle(state, &claim, readback))
             }
             Step::Dispatch(claim) => self.update(|state| {
-                let intent = find_claim(state, &claim)?;
+                let Some(intent) = find_claim(state, &claim) else {
+                    return Ok(held(Reason::OriginalUncertain));
+                };
                 if let Some(result) = current_fence(owners, &state.catalogue, intent) {
                     // Admission never started. Keep the claimed identity for owner reconciliation.
                     return Ok(result);
@@ -407,20 +411,23 @@ enum Step {
     Read(DispatchClaim),
 }
 
-fn find_claim<'a>(state: &'a State, claim: &DispatchClaim) -> Result<&'a Intent, Error> {
-    state
-        .intents
-        .iter()
-        .find(|intent| {
-            intent.key == claim.key
-                && matches!(&intent.state, IntentState::Claimed(active) if active == claim)
-        })
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::StoredData,
-                "original dispatch claim no longer current",
-            )
-        })
+fn find_claim<'a>(state: &'a State, claim: &DispatchClaim) -> Option<&'a Intent> {
+    state.intents.iter().find(|intent| {
+        intent.key == claim.key
+            && matches!(&intent.state, IntentState::Claimed(active) if active == claim)
+    })
+}
+
+fn project_event(input: &Ingress) -> Vec<ProjectedEvent> {
+    match input.event {
+        Event::E001Proof { .. } | Event::E001Disposition { .. } => Vec::new(),
+        _ => vec![ProjectedEvent {
+            occurrence: input.occurrence.clone(),
+            request: input.request.clone(),
+            scope: input.scope.clone(),
+            event: input.event.clone(),
+        }],
+    }
 }
 
 fn settle(

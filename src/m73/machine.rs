@@ -330,23 +330,16 @@ pub(crate) fn publisher_wire(
                 previous, current, ..
             },
         ) if previous_owner == previous && current_owner == current => Ok(Rule::PublisherMove),
-        (
-            Event::E295V2 {
-                claim,
-                claim_revision,
-                request,
-                evidence,
-                disposition,
-            },
-            _,
-        ) if claim == &input.scope.claim
-            && *claim_revision == revision
-            && request == &input.request
-            && !evidence.is_empty()
-            && evidence.iter().all(Id::valid)
-            && evidence.contains(decision) =>
+        (Event::E295V2 { payload }, _)
+            if payload.claim == input.scope.claim
+                && payload.occurred_at == input.occurred_at
+                && payload.claim_revision == revision
+                && payload.request == input.request
+                && !payload.evidence.is_empty()
+                && payload.evidence.iter().all(Id::valid)
+                && payload.evidence.contains(decision) =>
         {
-            match (disposition, outcome) {
+            match (&payload.disposition, outcome) {
                 (
                     E295Disposition::Activated { current_owner },
                     PublisherOutcome::ClaimRecorded { current, .. },
@@ -822,7 +815,6 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                 .ok_or_else(|| refuse(Reason::WrongScope))?;
             let entry = cat.entry(id).ok_or_else(|| refuse(Reason::WrongScope))?;
             let item = candidate(entry)?;
-            cat.verify_history(&scope.claim, Some(id), history)?;
             require(
                 claim.phase == Phase::Claimed
                     && &claim.owner == owner
@@ -838,33 +830,11 @@ pub(crate) fn apply(cat: &mut Catalogue, verified: &VerifiedIngress) -> Result<A
                         .acceptance
                         .as_ref()
                         .is_some_and(|verdict| &verdict.identity == acceptance)
-                    && commit.matches(&item.pin)
-                    && history.catalogue_revision == commit.base,
+                    && commit.matches(&item.pin),
                 Reason::InvalidPublication,
             )?;
             let release = item.pin.release.clone();
-            require(
-                !cat.statuses.iter().any(|status| {
-                    status.target.entry == *id
-                        && matches!(
-                            current_status(cat, status),
-                            Some(StatusAction::Advisory | StatusAction::Blocked)
-                        )
-                        && (status.target.release.version == release.version
-                            || !status.target.release.artifacts.iter().all(|old| {
-                                !release.artifacts.iter().any(|new| old.digest == new.digest)
-                            }))
-                }),
-                Reason::InvalidPublication,
-            )?;
-            require(
-                history
-                    .releases
-                    .iter()
-                    .filter(|old| old.release.version == release.version)
-                    .all(|old| old.release == release),
-                Reason::InvalidPublication,
-            )?;
+            verify_publication_history(cat, scope, id, &item.pin, history)?;
             let entry = cat.entry_mut(id)?;
             take(&entry.id, &mut entry.phase, Rule::Publish, &mut transitions)?;
             let offering = Offering {
@@ -927,6 +897,41 @@ fn current_status(cat: &Catalogue, status: &StatusReceipt) -> Option<StatusActio
         .filter(|known| known.target == status.target)
         .max_by_key(|known| known.resulting)
         .map(|known| known.action)
+}
+
+fn verify_publication_history(
+    cat: &Catalogue,
+    scope: &Scope,
+    id: &Id,
+    pin: &Pin,
+    history: &HistoryCut,
+) -> Result<()> {
+    cat.verify_history(&scope.claim, Some(id), history)?;
+    let release = &pin.release;
+    require(
+        history.catalogue_revision == pin.base
+            && !cat.statuses.iter().any(|status| {
+                status.target.entry == *id
+                    && matches!(
+                        current_status(cat, status),
+                        Some(
+                            StatusAction::Advisory
+                                | StatusAction::Blocked
+                                | StatusAction::Withdrawn
+                        )
+                    )
+                    && (status.target.release.version == release.version
+                        || status.target.release.artifacts.iter().any(|old| {
+                            release.artifacts.iter().any(|new| old.digest == new.digest)
+                        }))
+            })
+            && history
+                .releases
+                .iter()
+                .filter(|old| old.release.version == release.version)
+                .all(|old| &old.release == release),
+        Reason::InvalidPublication,
+    )
 }
 
 fn apply_publisher(
@@ -1289,11 +1294,18 @@ pub(crate) fn validate_effect(
     match &request.effect {
         Effect::Publisher {
             action,
+            owner,
+            successor,
+            proof,
             commit,
             history,
         } => {
             require(
-                entry.is_none() && request.scope.entry.is_none() && commit.valid(),
+                entry.is_none()
+                    && request.scope.entry.is_none()
+                    && commit.valid()
+                    && &claim.owner == owner
+                    && proof.valid(),
                 Reason::WrongScope,
             )?;
             require(
@@ -1309,6 +1321,33 @@ pub(crate) fn validate_effect(
                 },
                 Reason::WrongPhase,
             )?;
+            match (action, successor) {
+                (PublisherAction::SourceMoved, Some(next)) => {
+                    require(
+                        next.account == owner.account
+                            && next.source != owner.source
+                            && next.source.valid()
+                            && claim.proof.as_ref() != Some(proof),
+                        Reason::InvalidPublisher,
+                    )?;
+                    require(
+                        !cat.claims.iter().any(|other| {
+                            other.id != claim.id
+                                && other.phase != Phase::Left
+                                && other.owner.source == next.source
+                        }),
+                        Reason::Reserved,
+                    )?;
+                }
+                (PublisherAction::ClaimRecorded | PublisherAction::ClaimRefused, None) => {
+                    require(
+                        claim.proof.as_ref() == Some(proof),
+                        Reason::InvalidPublisher,
+                    )?;
+                }
+                (PublisherAction::Removed, None) => {}
+                _ => return Err(refuse(Reason::InvalidPublisher)),
+            }
             if *action == PublisherAction::Removed && claim.phase == Phase::Claimed {
                 let history = history
                     .as_ref()
@@ -1334,9 +1373,15 @@ pub(crate) fn validate_effect(
                 Reason::InvalidPin,
             )?;
         }
-        Effect::Publish { acceptance, pin } => {
+        Effect::Publish {
+            acceptance,
+            pin,
+            history,
+            version_clear,
+        } => {
             require(
-                claim.phase == Phase::Claimed
+                version_clear.valid()
+                    && claim.phase == Phase::Claimed
                     && entry.is_some_and(|entry| {
                         entry.phase == Phase::Accepted
                             && entry.candidate.as_ref().is_some_and(|item| {
@@ -1350,11 +1395,18 @@ pub(crate) fn validate_effect(
                     }),
                 Reason::InvalidPublication,
             )?;
+            let id = request
+                .scope
+                .entry
+                .as_ref()
+                .ok_or_else(|| refuse(Reason::WrongScope))?;
+            verify_publication_history(cat, &request.scope, id, pin, history)?;
         }
         Effect::Status {
             target,
             action,
             status_revision,
+            lifted_cause,
             commit,
         } => {
             require(
@@ -1374,6 +1426,8 @@ pub(crate) fn validate_effect(
                                         ),
                                         StatusAction::Restored => {
                                             claim.phase == Phase::Claimed
+                                                && lifted_cause.is_some()
+                                                && &offering.status_receipt == lifted_cause
                                                 && matches!(
                                                     offering.condition,
                                                     Condition::Advisory | Condition::Blocked

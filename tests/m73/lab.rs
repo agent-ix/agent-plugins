@@ -278,12 +278,15 @@ pub fn activation(v2: bool) -> (Ingress, Facts) {
     input.request = id("activation-request");
     if v2 {
         input.event = Event::E295V2 {
-            claim: claim_id(),
-            claim_revision: 3,
-            request: input.request.clone(),
-            evidence: vec![decision.clone()],
-            disposition: E295Disposition::Activated {
-                current_owner: owner(),
+            payload: E295Payload {
+                occurred_at: input.occurred_at.clone(),
+                claim: claim_id(),
+                claim_revision: 3,
+                request: input.request.clone(),
+                evidence: vec![decision.clone()],
+                disposition: E295Disposition::Activated {
+                    current_owner: owner(),
+                },
             },
         };
     }
@@ -309,6 +312,9 @@ pub struct Lab {
 }
 
 impl Lab {
+    pub fn path(&self) -> PathBuf {
+        self.path.clone()
+    }
     pub fn new() -> Self {
         let directory = TempDir::new().unwrap();
         let path = directory.path().join("controller.sqlite3");

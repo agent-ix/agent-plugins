@@ -489,7 +489,12 @@ fn a_move_fences_an_already_prepared_publication_and_invalidates_acceptance() {
     let request = EffectRequest {
         original: id("publish-version-two"),
         scope: lab.entry_scope(),
-        effect: Effect::Publish { acceptance, pin },
+        effect: Effect::Publish {
+            acceptance,
+            pin,
+            history: history([prior.release.clone()]),
+            version_clear: id("clear"),
+        },
     };
     lab.owners.permission = Some(permit(&request));
     let result = lab.controller.prepare(&mut lab.owners, &request).unwrap();
@@ -625,6 +630,53 @@ fn e295_v2_wire_refuses_disposition_with_wrong_owner_shape() {
         input
     );
     let mut wrong = wire;
-    wrong["event"]["previous_owner"] = serde_json::to_value(owner()).unwrap();
+    wrong["event"]["payload"]["previous_owner"] = serde_json::to_value(owner()).unwrap();
     assert!(serde_json::from_value::<Ingress>(wrong).is_err());
+}
+
+#[test]
+#[trace("FR-1627-AC-2")]
+fn racing_first_publisher_observations_share_one_store_commit() {
+    let mut lab = Lab::new();
+    let (input, facts) = opening("reserve");
+    applied(
+        lab.observe(
+            &input,
+            Role::CatalogueController,
+            id("controller"),
+            Some(facts),
+        ),
+        Phase::Proposed,
+    );
+    let (input, facts) = claim_proof();
+    applied(
+        lab.observe(
+            &input,
+            Role::CatalogueController,
+            id("controller"),
+            Some(facts),
+        ),
+        Phase::ClaimPending,
+    );
+    let barrier = std::sync::Barrier::new(2);
+    let deliveries = std::thread::scope(|scope| {
+        let submit = |v2| {
+            let path = lab.path();
+            let barrier = &barrier;
+            scope.spawn(move || {
+                let (input, facts) = activation(v2);
+                let mut owners = LabOwners::default();
+                owners.set(&input, Role::Maintainer, id("maintainer"), Some(facts));
+                let mut controller = Controller::open(&path).unwrap();
+                barrier.wait();
+                controller.observe(&mut owners, &input).unwrap()
+            })
+        };
+        let first = submit(false);
+        let second = submit(true);
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    assert_ne!(deliveries[0].replay, deliveries[1].replay);
+    assert_eq!(deliveries[0].result, deliveries[1].result);
+    assert_eq!(lab.view().revision, 3);
 }
