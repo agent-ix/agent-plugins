@@ -97,6 +97,16 @@ fn competing_name_and_source_and_unauthenticated_ingress_cannot_reserve() {
         lab.controller.observe(&mut lab.owners, &reserve).unwrap(),
         Reason::AuthorityUnavailable,
     );
+    let (unrelated, unrelated_facts) = opening("unrelated-actor");
+    check_refused(
+        lab.observe(
+            &unrelated,
+            Role::Publisher,
+            id("different-account"),
+            Some(unrelated_facts),
+        ),
+        Reason::InvalidPublisher,
+    );
     applied(
         lab.observe(&reserve, Role::Publisher, owner().account, Some(facts)),
         Phase::Proposed,
@@ -1059,3 +1069,115 @@ fn voluntary_departure_preserves_exact_advisory_offering() {
 
 #[path = "m73/native.rs"]
 mod native;
+
+#[test]
+#[trace("FR-1627-AC-2", "FR-1627-AC-4")]
+fn an_interleaved_absence_read_cannot_overtake_a_lost_committed_reply() {
+    use std::sync::{Arc, Mutex, mpsc};
+
+    #[derive(Default)]
+    struct ProviderLedger {
+        committed: Option<EffectWitness>,
+        sealed: Vec<DispatchClaim>,
+        writes: usize,
+    }
+    struct ContendedOwner {
+        evidence: LabOwners,
+        ledger: Arc<Mutex<ProviderLedger>>,
+        dispatch_gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    }
+    impl Owners for ContendedOwner {
+        fn authenticate_ingress(&mut self, input: &Ingress) -> Read<Authority> {
+            self.evidence.authenticate_ingress(input)
+        }
+        fn ingress(&mut self, input: &Ingress) -> Read<VerifiedIngress> {
+            self.evidence.ingress(input)
+        }
+        fn permission(&mut self, request: &EffectRequest) -> Read<Permission> {
+            self.evidence.permission(request)
+        }
+        fn review_custody(&mut self, query: &ReviewQuery) -> Read<ReviewCustody> {
+            self.evidence.review_custody(query)
+        }
+        fn reconcile_or_fence(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+            let mut ledger = self.ledger.lock().unwrap();
+            if let Some(effect) = &ledger.committed {
+                return Read::Verified(ProviderOutcome::Committed {
+                    effect: Box::new(effect.clone()),
+                });
+            }
+            ledger.sealed.push(claim.clone());
+            Read::Verified(ProviderOutcome::NoEffect {
+                claim: claim.clone(),
+                receipt: id("no-effect"),
+                admission_fence: id("closed-original-admission"),
+            })
+        }
+        fn dispatch_if_current(&mut self, claim: &DispatchClaim) -> Read<ProviderOutcome> {
+            let (started, resume) = self
+                .dispatch_gate
+                .take()
+                .expect("one provider invocation only");
+            started.send(()).unwrap();
+            resume.recv().unwrap();
+            let mut ledger = self.ledger.lock().unwrap();
+            assert!(
+                !ledger.sealed.contains(claim),
+                "a stale source read was allowed to race admission"
+            );
+            let Read::Verified(ProviderOutcome::Committed { effect }) =
+                self.evidence.dispatch_if_current(claim)
+            else {
+                panic!("fixture admission rejected")
+            };
+            ledger.committed = Some(*effect);
+            ledger.writes += 1;
+            Read::Unavailable
+        }
+    }
+    let mut lab = Lab::new();
+    lab.active();
+    let candidate = pin("1.0.0", '1');
+    let (_, original) = lab.submit(&candidate, "proposal", None, history([]));
+    let mut first = Controller::open(&lab.path()).unwrap();
+    let mut sibling = Controller::open(&lab.path()).unwrap();
+    let permission = lab.owners.permission.clone();
+    let ledger = Arc::new(Mutex::new(ProviderLedger::default()));
+    let (entered_send, entered_wait) = mpsc::channel();
+    let (resume_send, resume_wait) = mpsc::channel();
+    let (sibling_send, sibling_wait) = mpsc::channel();
+    let (admission, observation) = std::thread::scope(|scope| {
+        let mut caller = ContendedOwner {
+            evidence: LabOwners {
+                permission: permission.clone(),
+                ..LabOwners::default()
+            },
+            ledger: Arc::clone(&ledger),
+            dispatch_gate: Some((entered_send, resume_wait)),
+        };
+        let first_key = original.clone();
+        let admission = scope.spawn(move || first.drive(&mut caller, &first_key).unwrap());
+        entered_wait.recv().unwrap();
+        let mut reconciler = ContendedOwner {
+            evidence: LabOwners {
+                permission,
+                ..LabOwners::default()
+            },
+            ledger: Arc::clone(&ledger),
+            dispatch_gate: None,
+        };
+        let second_key = original.clone();
+        let observation = scope.spawn(move || {
+            sibling_send.send(()).unwrap();
+            sibling.drive(&mut reconciler, &second_key).unwrap()
+        });
+        sibling_wait.recv().unwrap();
+        resume_send.send(()).unwrap();
+        (admission.join().unwrap(), observation.join().unwrap())
+    });
+    check_held(admission, Reason::OriginalUncertain);
+    assert!(matches!(observation.result, Decision::Committed { .. }));
+    let ledger = ledger.lock().unwrap();
+    assert_eq!(ledger.writes, 1);
+    assert!(ledger.sealed.is_empty());
+}

@@ -18,14 +18,27 @@ M73_COMMAND=baseline` to read the Git commit and exact catalogue and index
 objects from `origin/main`. Refresh the trusted checkout through the ordinary
 repository process before starting review.
 
+`m73 history` takes a JSON publisher name and reads its immutable record,
+current and historical releases, and withdrawal revisions. `m73 candidate`
+takes the exact `Pin` JSON and verifies the Git base and head, catalogue and
+index blobs, listing scope, and historical digest and withdrawal constraints.
+The existing archive checks supply the independent package evidence.
+
 `m73 inspect` reads a publisher identity from standard input and returns its
-current entry states and offering custody. `m73 observe` receives an original
+current entry states and offering custody. For a native-only publisher, use the
+publisher name as the ID and `agent-ix/agent-plugins` as the issuer to read
+its retained Git history. `m73 observe` receives an original
 event reference and coordinates. `m73 prepare` reserves a distinct effect for
 the exact accepted head or requested status revision. `m73 drive` takes the
 returned original intent identity, compares the current grant and all provider
 coordinates, and reads back the original effect after admission. Each command
 expects one typed JSON document, and a held or refused decision exits 2. Keep the
 original occurrence and intent keys through a hold or an interrupted reply.
+Replacement review retains separate intents for the former review's
+supersession and the new review request. A candidate cancellation binds the
+original review head and posting and finding disposition. Publication and
+candidate cancellation observations join the exact committed provider effect
+before changing the catalogue projection.
 
 The current protected owner interface returns a hold. Continue the read-only
 checks below as applicable and keep the operation pending until a qualified
