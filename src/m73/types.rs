@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::Phase;
 
@@ -227,6 +228,42 @@ pub enum PublisherAction {
     Removed,
 }
 
+/// Exact fact selector declared by the M73 publisher disposition value object.
+pub const M73_PUBLISHER_DISPOSITION_FACT_KEY: &str = "m73.publisher_disposition";
+
+/// Typed value of the M73-owned E001 publisher disposition fact.
+///
+/// The accepted value object declares these exact members. The six nested JSON objects stay
+/// opaque here because the accepted M73 value object does not define their inner codecs.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct M73PublisherDispositionValue {
+    pub disposition: PublisherAction,
+    pub claim: Map<String, Value>,
+    pub original_request: Map<String, Value>,
+    pub previous_revision: Map<String, Value>,
+    pub decision_revision: Map<String, Value>,
+    pub actor_authority: Map<String, Value>,
+    pub disposition_proof: Map<String, Value>,
+}
+
+/// The E001 v1 payload fields, parameterized by the owning source's logical codecs.
+///
+/// FR-1546 defines FactKey, Revision and Coverage as source-owned logical types. M73 binds only
+/// its defined fact value and leaves those outer types for the source adapter to supply.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct E001V1Record<TFactKey, TValue, TRevision, TCoverage> {
+    pub fact_key: TFactKey,
+    pub value: TValue,
+    pub revision: TRevision,
+    pub coverage: TCoverage,
+}
+
+/// E001 v1 record shape for M73's publisher disposition fact.
+pub type M73PublisherDispositionE001<TFactKey, TRevision, TCoverage> =
+    E001V1Record<TFactKey, M73PublisherDispositionValue, TRevision, TCoverage>;
+
 /// Qualified readback distinguishes owner absence and both forms of active departure.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -274,6 +311,80 @@ impl PublisherOutcome {
             | Self::VoluntaryDeparture { .. }
             | Self::InvoluntaryDeparture { .. } => PublisherAction::Removed,
         }
+    }
+}
+
+#[cfg(test)]
+mod e001_fact_tests {
+    use super::*;
+    use ix_trace_rs::trace;
+
+    fn object(entries: &[(&str, Value)]) -> Map<String, Value> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
+
+    #[test]
+    #[trace("FR-1627-AC-2")]
+    fn publisher_disposition_fact_uses_the_declared_key_and_value_members() {
+        let value = M73PublisherDispositionValue {
+            disposition: PublisherAction::ClaimRecorded,
+            claim: object(&[("id", Value::String("claim-1".into()))]),
+            original_request: object(&[("id", Value::String("request-1".into()))]),
+            previous_revision: object(&[("revision", Value::from(3))]),
+            decision_revision: object(&[("revision", Value::from(4))]),
+            actor_authority: object(&[("actor", Value::String("maintainer-1".into()))]),
+            disposition_proof: object(&[("commit", Value::String("commit-1".into()))]),
+        };
+        let value_json = serde_json::to_value(&value).unwrap();
+        let fields = value_json.as_object().unwrap();
+        assert_eq!(
+            fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "actor_authority",
+                "claim",
+                "decision_revision",
+                "disposition",
+                "disposition_proof",
+                "original_request",
+                "previous_revision",
+            ])
+        );
+        assert_eq!(fields["disposition"], "claim_recorded");
+        assert_eq!(
+            M73_PUBLISHER_DISPOSITION_FACT_KEY,
+            "m73.publisher_disposition"
+        );
+        assert_eq!(
+            serde_json::from_value::<M73PublisherDispositionValue>(value_json).unwrap(),
+            value.clone()
+        );
+
+        // These object values exercise the generic outer slots without defining their codecs.
+        type Record =
+            M73PublisherDispositionE001<Map<String, Value>, Map<String, Value>, Map<String, Value>>;
+        let record = Record {
+            fact_key: object(&[("opaque_key", Value::String("provider-defined".into()))]),
+            value,
+            revision: object(&[("opaque_revision", Value::String("provider-defined".into()))]),
+            coverage: object(&[("opaque_coverage", Value::String("provider-defined".into()))]),
+        };
+        let record_json = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            record_json
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["coverage", "fact_key", "revision", "value"])
+        );
+        assert_eq!(
+            serde_json::from_value::<Record>(record_json).unwrap(),
+            record
+        );
     }
 }
 

@@ -6,6 +6,7 @@ version = 4
 name = "agent-plugins-m73"
 version = "0.1.0"
 dependencies = [
+ "ix-factory-contracts",
  "ix-trace-rs",
  "rusqlite",
  "serde",
@@ -125,6 +126,17 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "ix-factory-contracts"
+version = "0.1.0"
+source = "git+https://github.com/agent-ix/ix-board?rev=377924bced5fce748216f4eccb5696b526e0415a#377924bced5fce748216f4eccb5696b526e0415a"
+dependencies = [
+ "ix-trace-rs",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "ix-trace-rs"
