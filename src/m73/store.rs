@@ -991,6 +991,7 @@ mod projection_tests {
     }
 
     #[test]
+    #[trace("FR-1627-AC-2", "FR-1627-AC-4")]
     fn schema_one_applied_decision_without_channel_evidence_reopens_and_replays() {
         struct ReplayOwner(Authority);
 
@@ -1076,6 +1077,7 @@ mod projection_tests {
     }
 
     #[test]
+    #[trace("FR-1627-AC-2", "FR-1627-AC-4")]
     fn listing_channel_rejects_a_subject_outside_the_board_contract() {
         let long_id = "x".repeat(4097);
         let mut input = ingress(Event::E299 {
