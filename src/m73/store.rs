@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 
+use ix_factory_contracts::Validate;
 use ix_trace_rs::implements;
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -253,6 +254,7 @@ impl Controller {
                     Err(rejection) => return Ok(record_result(state, input, rejected(rejection))),
                 }
             }
+            let channel_evidence = project_channel_evidence(input, &next)?;
             state.intents = next_intents;
             state.catalogue = next;
             let result = Decision::Applied {
@@ -260,6 +262,7 @@ impl Controller {
                 intents,
                 evidence: verified.evidence,
                 events: project_event(input),
+                channel_evidence,
             };
             if let Some((decision, revision, outcome)) = publisher {
                 state.publisher_outcomes.push(PublisherOriginal {
@@ -482,6 +485,65 @@ fn project_event(input: &Ingress) -> Vec<ProjectedEvent> {
             event: input.event.clone(),
         }],
     }
+}
+
+#[implements("FR-1627-AC-2", "FR-1627-AC-4")]
+fn project_channel_evidence(
+    input: &Ingress,
+    catalogue: &Catalogue,
+) -> Result<Vec<OriginalEvidence>, Error> {
+    match &input.event {
+        Event::E296 { .. } | Event::E297 { .. } | Event::E298 { .. } | Event::E299 { .. } => {}
+        _ => return Ok(Vec::new()),
+    }
+    let entry = input.scope.entry.as_ref().ok_or_else(|| {
+        Error::new(
+            ErrorCode::StoredData,
+            "applied listing channel has no entry subject",
+        )
+    })?;
+    let Some(revision) = catalogue
+        .revisions(&input.scope)
+        .map_err(|_| {
+            Error::new(
+                ErrorCode::StoredData,
+                "applied channel has no resulting entry revision",
+            )
+        })?
+        .entry
+    else {
+        return Err(Error::new(
+            ErrorCode::StoredData,
+            "applied channel has no resulting entry revision",
+        ));
+    };
+    // Retain the complete normalized, authenticated M73 ingress as the original channel
+    // record. Board consumes these bytes opaquely and decodes them under M73's codec.
+    let bytes = serde_json::to_vec(input).map_err(corrupt)?;
+    if bytes.is_empty() || bytes.len() > 64 * 1024 {
+        return Err(Error::new(
+            ErrorCode::Input,
+            "original channel ingress exceeds the Board evidence bound",
+        ));
+    }
+    let evidence = OriginalEvidence {
+        source: SubjectRevision {
+            subject: QualifiedRef {
+                kind: "catalogue_entry".into(),
+                issuer: entry.issuer.clone(),
+                issued_id: entry.id.clone(),
+            },
+            revision: revision.to_string(),
+        },
+        bytes,
+    };
+    evidence.validate().map_err(|error| {
+        Error::new(
+            ErrorCode::Input,
+            format!("channel evidence does not satisfy the Board contract: {error}"),
+        )
+    })?;
+    Ok(vec![evidence])
 }
 
 fn verify_review_custody(
@@ -823,4 +885,209 @@ fn storage(error: rusqlite::Error) -> Error {
 }
 fn corrupt(error: serde_json::Error) -> Error {
     Error::new(ErrorCode::StoredData, error.to_string())
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::m73::machine::Entry;
+    use ix_trace_rs::trace;
+
+    fn id(value: &str) -> Id {
+        Id {
+            issuer: "agent-ix/agent-plugins".into(),
+            id: value.into(),
+        }
+    }
+
+    fn ingress(event: Event) -> Ingress {
+        Ingress {
+            occurrence: id("occurrence"),
+            request: id("request"),
+            producer: id("producer"),
+            scope: Scope {
+                claim: id("claim"),
+                entry: Some(id("entry")),
+                expected: Revisions {
+                    claim: Some(3),
+                    entry: Some(8),
+                    status: None,
+                },
+            },
+            occurred_at: "2027-01-01T00:00:00Z".into(),
+            event,
+        }
+    }
+
+    fn catalogue() -> Catalogue {
+        Catalogue {
+            claims: vec![],
+            entries: vec![Entry {
+                id: id("entry"),
+                claim: id("claim"),
+                revision: 14,
+                phase: Phase::Listed,
+                candidate: None,
+                offering: None,
+                previous_candidates: vec![],
+                previous_offerings: vec![],
+            }],
+            statuses: vec![],
+        }
+    }
+
+    #[test]
+    #[trace("FR-1627-AC-4")]
+    fn listing_channels_keep_original_ingress_and_resulting_entry_revision() {
+        let events = [
+            Event::E296 {
+                pin: Pin {
+                    proposal: id("proposal"),
+                    author: id("author"),
+                    catalogue: id("catalogue"),
+                    base: String::new(),
+                    head: String::new(),
+                    source: id("source"),
+                    source_commit: String::new(),
+                    source_tree: String::new(),
+                    manifest_tree: String::new(),
+                    index_tree: String::new(),
+                    release: Release {
+                        module: String::new(),
+                        version: String::new(),
+                        artifacts: BTreeSet::new(),
+                    },
+                },
+            },
+            Event::E297 {
+                review: id("review"),
+                assessment: id("assessment"),
+            },
+            Event::E298 {
+                acceptance: id("acceptance"),
+                publication: id("publication"),
+            },
+            Event::E299 {
+                receipt: id("receipt"),
+                action: StatusAction::Advisory,
+            },
+        ];
+        for event in events {
+            let input = ingress(event);
+            let channels = project_channel_evidence(&input, &catalogue()).unwrap();
+            assert_eq!(channels.len(), 1);
+            assert_eq!(channels[0].source.subject.kind, "catalogue_entry");
+            assert_eq!(channels[0].source.subject.issuer, "agent-ix/agent-plugins");
+            assert_eq!(channels[0].source.subject.issued_id, "entry");
+            assert_eq!(channels[0].source.revision, "14");
+            assert_eq!(
+                serde_json::from_slice::<Ingress>(&channels[0].bytes).unwrap(),
+                input
+            );
+            assert!(channels[0].bytes.len() <= 64 * 1024);
+        }
+    }
+
+    #[test]
+    #[trace("FR-1627-AC-2", "FR-1627-AC-4")]
+    fn schema_one_applied_decision_without_channel_evidence_reopens_and_replays() {
+        struct ReplayOwner(Authority);
+
+        impl Owners for ReplayOwner {
+            fn authenticate_ingress(&mut self, _input: &Ingress) -> Read<Authority> {
+                Read::Verified(self.0.clone())
+            }
+
+            fn ingress(&mut self, _input: &Ingress) -> Read<VerifiedIngress> {
+                Read::Unavailable
+            }
+
+            fn permission(&mut self, _request: &EffectRequest) -> Read<Permission> {
+                Read::Unavailable
+            }
+
+            fn reconcile_or_fence(&mut self, _claim: &DispatchClaim) -> Read<ProviderOutcome> {
+                Read::Unavailable
+            }
+
+            fn review_custody(&mut self, _query: &ReviewQuery) -> Read<ReviewCustody> {
+                Read::Unavailable
+            }
+
+            fn dispatch_if_current(&mut self, _claim: &DispatchClaim) -> Read<ProviderOutcome> {
+                Read::Unavailable
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("m73.sqlite");
+        let input = ingress(Event::E299 {
+            receipt: id("receipt"),
+            action: StatusAction::Advisory,
+        });
+        let applied = Decision::Applied {
+            transitions: vec![Transition {
+                row: "legacy-row".into(),
+                subject: id("entry"),
+                from: Phase::Listed,
+                to: Phase::Listed,
+            }],
+            intents: Vec::new(),
+            evidence: Vec::new(),
+            events: Vec::new(),
+            channel_evidence: Vec::new(),
+        };
+        let mut legacy = State::default();
+        legacy.ingress.push(Received {
+            original: input.clone(),
+            attempts: Vec::new(),
+            settled: Some(applied.clone()),
+        });
+
+        let mut legacy_value = serde_json::to_value(&legacy).unwrap();
+        legacy_value["ingress"][0]["settled"]
+            .as_object_mut()
+            .map(|fields| fields.remove("channel_evidence"));
+        let legacy_json = serde_json::to_string(&legacy_value).unwrap();
+
+        let controller = Controller::open(&path).unwrap();
+        controller
+            .store
+            .execute(
+                "UPDATE m73_state SET value = ?1 WHERE id = 1",
+                [legacy_json],
+            )
+            .unwrap();
+        drop(controller);
+
+        let mut controller = Controller::open(&path).unwrap();
+        let mut owners = ReplayOwner(Authority {
+            actor: id("actor"),
+            role: machine::role(&input.event),
+            grant: id("grant"),
+            grant_revision: 1,
+            policy: id("policy"),
+            scope: input.scope.clone(),
+        });
+        let replayed = controller.observe(&mut owners, &input).unwrap();
+        assert!(replayed.replay);
+        assert_eq!(replayed.result, applied);
+    }
+
+    #[test]
+    #[trace("FR-1627-AC-2", "FR-1627-AC-4")]
+    fn listing_channel_rejects_a_subject_outside_the_board_contract() {
+        let long_id = "x".repeat(4097);
+        let mut input = ingress(Event::E299 {
+            receipt: id("receipt"),
+            action: StatusAction::Advisory,
+        });
+        input.scope.entry = Some(id(&long_id));
+        let mut catalogue = catalogue();
+        catalogue.entries[0].id = id(&long_id);
+
+        assert!(project_channel_evidence(&input, &catalogue).is_err());
+    }
 }

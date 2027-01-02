@@ -10,6 +10,7 @@ name = "m73"
 path = "src/bin/m73.rs"
 
 [dependencies]
+ix-factory-contracts = { git = "https://github.com/agent-ix/ix-board", rev = "377924bced5fce748216f4eccb5696b526e0415a" }
 ix-trace-rs = { git = "https://github.com/agent-ix/ix-trace-rs", tag = "v0.1.1" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

@@ -789,6 +789,12 @@ pub struct ProjectedEvent {
     pub event: Event,
 }
 
+/// Board-owned channel receipt contract, pinned to the receiver revision.
+pub use ix_factory_contracts::{
+    identity::{QualifiedRef, SubjectRevision},
+    scope::OriginalEvidence,
+};
+
 /// A settled result is immutable. Holds are retained as unsettled attempts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -798,6 +804,8 @@ pub enum Decision {
         intents: Vec<IntentKey>,
         evidence: Vec<Id>,
         events: Vec<ProjectedEvent>,
+        #[serde(default)]
+        channel_evidence: Vec<OriginalEvidence>,
     },
     Refused {
         reason: Reason,
