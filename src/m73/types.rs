@@ -789,6 +789,31 @@ pub struct ProjectedEvent {
     pub event: Event,
 }
 
+/// Exact M73-owned event bytes and version, in the channel shape consumed by M74.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OriginalEvidence {
+    pub source: SubjectRevision,
+    pub bytes: Vec<u8>,
+}
+
+/// Issuer-qualified event or entry subject used by cross-machine receipts.
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QualifiedRef {
+    pub kind: String,
+    pub issuer: String,
+    pub issued_id: String,
+}
+
+/// Immutable owner revision for an original channel fact.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubjectRevision {
+    pub subject: QualifiedRef,
+    pub revision: String,
+}
+
 /// A settled result is immutable. Holds are retained as unsettled attempts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -798,6 +823,7 @@ pub enum Decision {
         intents: Vec<IntentKey>,
         evidence: Vec<Id>,
         events: Vec<ProjectedEvent>,
+        channel_evidence: Vec<OriginalEvidence>,
     },
     Refused {
         reason: Reason,

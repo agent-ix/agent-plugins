@@ -253,6 +253,7 @@ impl Controller {
                     Err(rejection) => return Ok(record_result(state, input, rejected(rejection))),
                 }
             }
+            let channel_evidence = project_channel_evidence(input, &next)?;
             state.intents = next_intents;
             state.catalogue = next;
             let result = Decision::Applied {
@@ -260,6 +261,7 @@ impl Controller {
                 intents,
                 evidence: verified.evidence,
                 events: project_event(input),
+                channel_evidence,
             };
             if let Some((decision, revision, outcome)) = publisher {
                 state.publisher_outcomes.push(PublisherOriginal {
@@ -482,6 +484,58 @@ fn project_event(input: &Ingress) -> Vec<ProjectedEvent> {
             event: input.event.clone(),
         }],
     }
+}
+
+#[implements("FR-1627-AC-2", "FR-1627-AC-4")]
+fn project_channel_evidence(
+    input: &Ingress,
+    catalogue: &Catalogue,
+) -> Result<Vec<OriginalEvidence>, Error> {
+    match &input.event {
+        Event::E296 { .. } | Event::E297 { .. } | Event::E298 { .. } | Event::E299 { .. } => {}
+        _ => return Ok(Vec::new()),
+    }
+    let entry = input.scope.entry.as_ref().ok_or_else(|| {
+        Error::new(
+            ErrorCode::StoredData,
+            "applied listing channel has no entry subject",
+        )
+    })?;
+    let Some(revision) = catalogue
+        .revisions(&input.scope)
+        .map_err(|_| {
+            Error::new(
+                ErrorCode::StoredData,
+                "applied channel has no resulting entry revision",
+            )
+        })?
+        .entry
+    else {
+        return Err(Error::new(
+            ErrorCode::StoredData,
+            "applied channel has no resulting entry revision",
+        ));
+    };
+    // Retain the complete normalized, authenticated M73 ingress as the original channel
+    // record. Board consumes these bytes opaquely and decodes them under M73's codec.
+    let bytes = serde_json::to_vec(input).map_err(corrupt)?;
+    if bytes.is_empty() || bytes.len() > 64 * 1024 {
+        return Err(Error::new(
+            ErrorCode::Input,
+            "original channel ingress exceeds the Board evidence bound",
+        ));
+    }
+    Ok(vec![OriginalEvidence {
+        source: SubjectRevision {
+            subject: QualifiedRef {
+                kind: "catalogue_entry".into(),
+                issuer: entry.issuer.clone(),
+                issued_id: entry.id.clone(),
+            },
+            revision: revision.to_string(),
+        },
+        bytes,
+    }])
 }
 
 fn verify_review_custody(
@@ -823,4 +877,106 @@ fn storage(error: rusqlite::Error) -> Error {
 }
 fn corrupt(error: serde_json::Error) -> Error {
     Error::new(ErrorCode::StoredData, error.to_string())
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::m73::machine::Entry;
+
+    fn id(value: &str) -> Id {
+        Id {
+            issuer: "agent-ix/agent-plugins".into(),
+            id: value.into(),
+        }
+    }
+
+    fn ingress(event: Event) -> Ingress {
+        Ingress {
+            occurrence: id("occurrence"),
+            request: id("request"),
+            producer: id("producer"),
+            scope: Scope {
+                claim: id("claim"),
+                entry: Some(id("entry")),
+                expected: Revisions {
+                    claim: Some(3),
+                    entry: Some(8),
+                    status: None,
+                },
+            },
+            occurred_at: "2027-01-01T00:00:00Z".into(),
+            event,
+        }
+    }
+
+    fn catalogue() -> Catalogue {
+        Catalogue {
+            claims: vec![],
+            entries: vec![Entry {
+                id: id("entry"),
+                claim: id("claim"),
+                revision: 14,
+                phase: Phase::Listed,
+                candidate: None,
+                offering: None,
+                previous_candidates: vec![],
+                previous_offerings: vec![],
+            }],
+            statuses: vec![],
+        }
+    }
+
+    #[test]
+    fn listing_channels_keep_original_ingress_and_resulting_entry_revision() {
+        let events = [
+            Event::E296 {
+                pin: Pin {
+                    proposal: id("proposal"),
+                    author: id("author"),
+                    catalogue: id("catalogue"),
+                    base: String::new(),
+                    head: String::new(),
+                    source: id("source"),
+                    source_commit: String::new(),
+                    source_tree: String::new(),
+                    manifest_tree: String::new(),
+                    index_tree: String::new(),
+                    release: Release {
+                        module: String::new(),
+                        version: String::new(),
+                        artifacts: BTreeSet::new(),
+                    },
+                },
+            },
+            Event::E297 {
+                review: id("review"),
+                assessment: id("assessment"),
+            },
+            Event::E298 {
+                acceptance: id("acceptance"),
+                publication: id("publication"),
+            },
+            Event::E299 {
+                receipt: id("receipt"),
+                action: StatusAction::Advisory,
+            },
+        ];
+        for event in events {
+            let input = ingress(event);
+            let channels = project_channel_evidence(&input, &catalogue()).unwrap();
+            assert_eq!(channels.len(), 1);
+            assert_eq!(channels[0].source.subject.kind, "catalogue_entry");
+            assert_eq!(channels[0].source.subject.issuer, "agent-ix/agent-plugins");
+            assert_eq!(channels[0].source.subject.issued_id, "entry");
+            assert_eq!(channels[0].source.revision, "14");
+            assert_eq!(
+                serde_json::from_slice::<Ingress>(&channels[0].bytes).unwrap(),
+                input
+            );
+            assert!(channels[0].bytes.len() <= 64 * 1024);
+        }
+    }
 }
