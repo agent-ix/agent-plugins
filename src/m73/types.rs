@@ -359,7 +359,31 @@ mod e001_fact_tests {
         );
         assert_eq!(
             serde_json::from_value::<M73PublisherDispositionValue>(value_json).unwrap(),
-            value
+            value.clone()
+        );
+
+        // These object values exercise the generic outer slots without defining their codecs.
+        type Record =
+            M73PublisherDispositionE001<Map<String, Value>, Map<String, Value>, Map<String, Value>>;
+        let record = Record {
+            fact_key: object(&[("opaque_key", Value::String("provider-defined".into()))]),
+            value,
+            revision: object(&[("opaque_revision", Value::String("provider-defined".into()))]),
+            coverage: object(&[("opaque_coverage", Value::String("provider-defined".into()))]),
+        };
+        let record_json = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            record_json
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["coverage", "fact_key", "revision", "value"])
+        );
+        assert_eq!(
+            serde_json::from_value::<Record>(record_json).unwrap(),
+            record
         );
     }
 }
