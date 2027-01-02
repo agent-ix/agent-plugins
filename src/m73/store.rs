@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 
+use ix_factory_contracts::Validate;
 use ix_trace_rs::implements;
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -525,7 +526,7 @@ fn project_channel_evidence(
             "original channel ingress exceeds the Board evidence bound",
         ));
     }
-    Ok(vec![OriginalEvidence {
+    let evidence = OriginalEvidence {
         source: SubjectRevision {
             subject: QualifiedRef {
                 kind: "catalogue_entry".into(),
@@ -535,7 +536,14 @@ fn project_channel_evidence(
             revision: revision.to_string(),
         },
         bytes,
-    }])
+    };
+    evidence.validate().map_err(|error| {
+        Error::new(
+            ErrorCode::Input,
+            format!("channel evidence does not satisfy the Board contract: {error}"),
+        )
+    })?;
+    Ok(vec![evidence])
 }
 
 fn verify_review_custody(
@@ -885,6 +893,7 @@ mod projection_tests {
 
     use super::*;
     use crate::m73::machine::Entry;
+    use ix_trace_rs::trace;
 
     fn id(value: &str) -> Id {
         Id {
@@ -930,6 +939,7 @@ mod projection_tests {
     }
 
     #[test]
+    #[trace("FR-1627-AC-4")]
     fn listing_channels_keep_original_ingress_and_resulting_entry_revision() {
         let events = [
             Event::E296 {
@@ -978,5 +988,104 @@ mod projection_tests {
             );
             assert!(channels[0].bytes.len() <= 64 * 1024);
         }
+    }
+
+    #[test]
+    fn schema_one_applied_decision_without_channel_evidence_reopens_and_replays() {
+        struct ReplayOwner(Authority);
+
+        impl Owners for ReplayOwner {
+            fn authenticate_ingress(&mut self, _input: &Ingress) -> Read<Authority> {
+                Read::Verified(self.0.clone())
+            }
+
+            fn ingress(&mut self, _input: &Ingress) -> Read<VerifiedIngress> {
+                Read::Unavailable
+            }
+
+            fn permission(&mut self, _request: &EffectRequest) -> Read<Permission> {
+                Read::Unavailable
+            }
+
+            fn reconcile_or_fence(&mut self, _claim: &DispatchClaim) -> Read<ProviderOutcome> {
+                Read::Unavailable
+            }
+
+            fn review_custody(&mut self, _query: &ReviewQuery) -> Read<ReviewCustody> {
+                Read::Unavailable
+            }
+
+            fn dispatch_if_current(&mut self, _claim: &DispatchClaim) -> Read<ProviderOutcome> {
+                Read::Unavailable
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("m73.sqlite");
+        let input = ingress(Event::E299 {
+            receipt: id("receipt"),
+            action: StatusAction::Advisory,
+        });
+        let applied = Decision::Applied {
+            transitions: vec![Transition {
+                row: "legacy-row".into(),
+                subject: id("entry"),
+                from: Phase::Listed,
+                to: Phase::Listed,
+            }],
+            intents: Vec::new(),
+            evidence: Vec::new(),
+            events: Vec::new(),
+            channel_evidence: Vec::new(),
+        };
+        let mut legacy = State::default();
+        legacy.ingress.push(Received {
+            original: input.clone(),
+            attempts: Vec::new(),
+            settled: Some(applied.clone()),
+        });
+
+        let mut legacy_value = serde_json::to_value(&legacy).unwrap();
+        legacy_value["ingress"][0]["settled"]
+            .as_object_mut()
+            .map(|fields| fields.remove("channel_evidence"));
+        let legacy_json = serde_json::to_string(&legacy_value).unwrap();
+
+        let controller = Controller::open(&path).unwrap();
+        controller
+            .store
+            .execute(
+                "UPDATE m73_state SET value = ?1 WHERE id = 1",
+                [legacy_json],
+            )
+            .unwrap();
+        drop(controller);
+
+        let mut controller = Controller::open(&path).unwrap();
+        let mut owners = ReplayOwner(Authority {
+            actor: id("actor"),
+            role: machine::role(&input.event),
+            grant: id("grant"),
+            grant_revision: 1,
+            policy: id("policy"),
+            scope: input.scope.clone(),
+        });
+        let replayed = controller.observe(&mut owners, &input).unwrap();
+        assert!(replayed.replay);
+        assert_eq!(replayed.result, applied);
+    }
+
+    #[test]
+    fn listing_channel_rejects_a_subject_outside_the_board_contract() {
+        let long_id = "x".repeat(4097);
+        let mut input = ingress(Event::E299 {
+            receipt: id("receipt"),
+            action: StatusAction::Advisory,
+        });
+        input.scope.entry = Some(id(&long_id));
+        let mut catalogue = catalogue();
+        catalogue.entries[0].id = id(&long_id);
+
+        assert!(project_channel_evidence(&input, &catalogue).is_err());
     }
 }
